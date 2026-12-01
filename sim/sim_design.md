@@ -28,7 +28,7 @@ those measurements and do their own estimation. `sim.py` collects GT and estimat
 sim.py (main process)
  ├─ World + server thread ── GT, map, anchors, measurements, published poses, broadcasts
  ├─ snapshot loop ── samples GT + estimates for terminal output / logs (does NOT drive time)
- └─ per tag: spawned process → patch clamour.config → import clamour → Clamour.start()
+ └─ per tag: spawned process (tag_process.run_tag) → patch clamour.config → import clamour → swap tag/IMU → Clamour.start()
        ├─ estimator process ── simulated_imu  ──┐
        └─ TDMA process      ── SimulationTag  ──┴─► IPC requests to the World server
 ```
@@ -74,6 +74,16 @@ sim.py (main process)
   - **Constants:** noise densities come from the World. Scale factor matrices are stored but not applied (an ideal sensor
     needs no correction).
   - It connects to the World right away, so build it inside the estimator process (as `create_imu` does).
+- ✅ **Tag process** (`sim/tag_process.py`) runs unmodified clamour; clamour's code is untouched:
+  1. Import `clamour.config` alone and patch it: `TAG_ID`, `ANCHORS` (the sim's) and `CLAMOUR_OVERRIDES` (sim config).
+     Every other clamour module reads its config with `from .config import X` at import, so they all see the patched values.
+     A guard raises if any other clamour module was imported before the patch.
+  2. Import `clamour.clamour` and replace `TAG_FACTORY` → `SimulationTag` and `create_imu` → `SimulatedIMU` (or no IMU if
+     `IMU_TYPE` is None). `Clamour.start()` looks both up when it runs.
+  3. `Clamour.start()`. Each estimate goes on a queue to sim.py as `(tag_id, monotonic time, (x, y, z), heading deg,
+     covariance or None)`.
+  - `validate()` (called by sim.py before spawning) checks what the sim overrides, because clamour validated its own values
+    before the patch: tag IDs, anchor IDs, override names, and EKF ⇒ no IMU.
 
 ## Clamour changes
 
@@ -84,20 +94,19 @@ sim.py (main process)
 - ✅ Estimator writes the pose without the tag lock (`StateEstimator.tag_lock` is now unused).
 - ✅ `interfaces/simulation_tag.py`: `SimulationTag(tag_id, world_address)`, see Architecture.
 - ✅ `interfaces/simulated_imu.py`: `SimulatedIMU(tag_id, world_address)`, see Architecture.
+- No other clamour changes are needed: the tag process overrides clamour's config and factories instead of adding hooks.
 - ⚠️ **To fix later in clamour: initial yaw.** ⚠️ The FG's initial yaw prior is 0 ± 2° in the *anchor* frame
   (`_initialize_estimator` assumes "the global frame starts at the initial heading"). A tag that doesn't start facing +x
   integrates its IMU in the wrong direction, and the tight prior resists the correction. This applies on hardware too. Until
   it's fixed, the sim starts random paths facing +x and warns about scripted paths that don't.
-- Pending, each needs approval:
-  - A `"Simulation"` case in the `TAG_TYPE` / `IMU_TYPE` `match` blocks of `clamour.py`, plus config validation.
-  - A way for a tag process to get the World server's address (e.g. a config value patched by the sim).
 
 ## Things not to forget
 
-- **Config is read at import** (`from .config import X`; `TAG_FACTORY` is chosen when `clamour.clamour` is imported). Tag processes
-  use a `spawn` context and patch `clamour.config` *before* importing `clamour.clamour`. Clamour's own children still fork.
-- **Anchors must match** between the world and every tag. `sim/config.py` overrides `clamour.config.ANCHORS`. Anchor IDs are 1–10.
-- **Tag IDs:** greater than 10, with unique low bytes (`id & 0xFF`) below `SCHEDULING_SLOT_COUNT` (20).
+- **Spawning:** tag processes use a `spawn` context (fresh interpreter, so the config patch happens first). Clamour's own children
+  still fork. sim.py must not import clamour modules other than `clamour.config` at module level: spawned children re-import
+  it, and the guard in `run_tag` would raise.
+- **Clamour imports every tag driver** (`dw1000_spi`, `pypozyx`) in `clamour.py`, so the sim machine needs them installed.
+- **`SAVE_TO_CSV`** would make every tag write the same `pose_estimation.csv`. Keep it off; the sim logs instead (step 9).
 - **Geometry:** each tag has a fixed height. Ranges are 3D distances; line of sight is a 2D check on the grid.
 - **Startup:**
   - The IMU init needs the tag still for ~2 s.
@@ -106,7 +115,6 @@ sim.py (main process)
     motion waits for every tag's first estimate (see World).
 - **Shutdown:** `Clamour.start()` never returns, so the sim must terminate each tag's process tree.
 - **CPU:** about 2 busy processes per tag, plus GTSAM. Check that TDMA timing stays sane at 5 tags.
-- **Pose output:** `pose_callback` runs in the estimator process and must be picklable under `spawn` (a top-level function).
 - **Imports:** sim modules import each other by plain name, so run them as scripts from the repo root (`python sim/sim.py`).
   `sim/config.py` puts `src/` on `sys.path` so clamour is importable.
 
@@ -121,9 +129,9 @@ sim.py (main process)
 4. ✅ **World server** (`sim/world_server.py`), see Architecture.
 5. ✅ **`SimulationTag`**, see Architecture.
 6. ✅ **`SimulatedIMU`**, see Architecture.
-7. **Clamour hooks**: `"Simulation"` tag/IMU types + config validation (approval needed).
-8. **`sim.py`**: spawn tag processes with config overrides, run the snapshot loop, print a terminal summary (GT vs estimate error),
-   shut down cleanly.
+7. ✅ **Clamour hooks**: none needed in clamour; `sim/tag_process.py` overrides config and factories, see Architecture.
+8. **`sim.py`**: build and serve the World, `validate()`, spawn one `run_tag` per tag, start motion once every tag has
+   published, run the snapshot loop and a terminal summary (GT vs estimate error), and shut down cleanly.
 9. **Logging**: GT + estimates to file for offline metrics (RMSE etc.).
 10. **Validation**: single static tag → single moving tag → 5 tags with inter-tag ranging.
 

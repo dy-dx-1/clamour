@@ -50,6 +50,11 @@ IMU_GYRO_NOISE_DENSITY = 3.8e-3 * np.pi / 180  # rad/s/sqrt(Hz) (3.8 mdps/sqrt(H
 IMU_GYRO_BIAS_STD = 0.5 * np.pi / 180          # rad/s, per-axis std of each tag's constant gyro bias
 IMU_CLOCK_RATE_ERROR = 0.006                   # Relative rate error of the IMU's sample/timestamp clock (real unit: ~0.6%)
 
+### Clamour config overrides, applied to every simulated tag (any name from src/clamour/config.py)
+# The sim always sets TAG_ID and ANCHORS. The SimulatedIMU replaces whatever IMU_TYPE names; IMU_TYPE None means no IMU.
+# Example: {'TDMA_MSGS': False, 'DEVICE_MSGS': False} to quiet the terminal, {'IMU_TYPE': None} for constant velocity.
+CLAMOUR_OVERRIDES = {}
+
 ### ----------------------- VALIDATION CHECKS ----------------------- ###
 assert UWB_RANGE > 0 and UWB_NOISE >= 0
 assert IMU_SAMPLE_RATE_HZ > 0 and IMU_ACCEL_NOISE_DENSITY >= 0 and IMU_GYRO_NOISE_DENSITY >= 0 and IMU_GYRO_BIAS_STD >= 0
