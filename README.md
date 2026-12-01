@@ -51,31 +51,39 @@ At runtime, each tag continuously executes **three main processes in parallel**:
 
 ```mermaid
 flowchart LR
-    START(["start<br/>config.py"])
-
-    subgraph PARALLEL [" "]
+    subgraph COL_LEFT [" "]
         direction TB
+        START(["start<br/>config.py"])
         EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-        TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
+        STATE[["state<br/>(pose)"]]
+        SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
+
+        START --> EST
+        EST --> STATE
+        STATE --> SND
     end
 
-    STATE[["state<br/>(pose)"]]
-    SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
+    subgraph COL_RIGHT [" "]
+        direction TB
+        SPACER_TOP[" "]
+        TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
+        SPACER_BOT[" "]
 
-    START --> EST
+        SPACER_TOP ~~~ TDMA ~~~ SPACER_BOT
+    end
+
     START --> TDMA
-
     TDMA -->|"topology + ranges"| EST
     EST -->|"state / feedback"| TDMA
-
-    EST --> STATE
-    STATE --> SND
 
     EST -. "loop" .-> EST
     TDMA -. "loop" .-> TDMA
     SND -. "loop" .-> SND
 
-    style PARALLEL fill:none,stroke:none
+    style COL_LEFT fill:none,stroke:none
+    style COL_RIGHT fill:none,stroke:none
+    style SPACER_TOP fill:none,stroke:none,color:transparent
+    style SPACER_BOT fill:none,stroke:none,color:transparent
     style SND stroke-dasharray: 4 4
 ```
 
