@@ -49,27 +49,7 @@ A channel access method where time is divided into discrete slots. Each tag tran
 
 At runtime, each tag continuously executes **three main processes in parallel**: **Localization (Estimator)**, **TDMA**, and **Sound Playing**. The diagram below illustrates how these processes interact and exchange data.
 
-```mermaid
-flowchart TB
-    START(["start<br/>config.py"])
-    TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
-    EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-    SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
-
-    START --> TDMA
-    START --> EST
-    START --> SND
-
-    TDMA -->|"topology + ranges"| EST
-    EST -->|"state / feedback"| TDMA
-    EST -->|"state (pose)"| SND
-
-    EST -. "loop" .-> EST
-    TDMA -. "loop" .-> TDMA
-    SND -. "loop" .-> SND
-
-    style SND stroke-dasharray: 4 4
-```
+![Architecture](docs/architecture.svg)
 
 ---
 
