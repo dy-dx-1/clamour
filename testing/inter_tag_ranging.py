@@ -31,7 +31,7 @@ if TAG_ID == 11:
                 smart_tx_power=False, tx_power_settings=[0x10, 0x10, 0x10, 0x10]) as bc: 
         ### Sender tag 
         d, n_coords = bc.compute_range(15) 
-        print(f"Range measured: {d}cm")
+        print(f"Range measured: {d}m")
         if n_coords: 
             print(f"Neighbor coords: {n_coords}")
             print(f"Neighbor covar: {n_coords.covar}")

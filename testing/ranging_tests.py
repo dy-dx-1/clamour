@@ -29,7 +29,7 @@ def get_range_measurements(smart_tx, power_cfg): # IN CM
         for _ in range(100): 
             range_measurement = bc.compute_range(ANCHOR_ID)[0]
             if range_measurement: 
-                ranges.append(round(range_measurement/10)) 
+                ranges.append(round(range_measurement * 100)) # m to cm
             time.sleep(0.05) 
     return np.array(ranges) 
 

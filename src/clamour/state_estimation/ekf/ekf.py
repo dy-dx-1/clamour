@@ -1,6 +1,6 @@
 from ...custom_terminal import print 
 from filterpy.kalman import ExtendedKalmanFilter
-from numpy import array, asarray, ndarray, dot, eye, linalg
+from numpy import array, asarray, ndarray, dot, eye, diag, linalg
 from scipy.optimize import least_squares
 
 from .customOdometry import CustomOdometry
@@ -9,6 +9,7 @@ from ...estimator_clock import NANOSECONDS_PER_SECOND
 from ...sensor_events import RangeObservation, TimedIMUSample
 
 anchors = Anchors()
+CM2_TO_M2 = 1e-4  # The EKF noise values were originally tuned in cm
 
 class CustomEKF(ExtendedKalmanFilter):
     def __init__(self, range_observations:list[RangeObservation], yaw: float, initial_state_time_ns:int, state_interval_s:float):
@@ -26,20 +27,10 @@ class CustomEKF(ExtendedKalmanFilter):
         self.state_interval_ns = round(state_interval_s * NANOSECONDS_PER_SECOND)
         self.last_state_time_ns = initial_state_time_ns
         self.set_qf()
-        self.R_pedometer = array([[20, 0, 0, 0],
-                                  [0, 20, 0, 0],
-                                  [0, 0, 20, 0],
-                                  [0, 0, 0, 0.5]])
-
-        self.R_trilateration = array([[20, 0, 0, 0],
-                                      [0, 20, 0, 0],
-                                      [0, 0, 20, 0],
-                                      [0, 0, 0, 0.5]])
-
-        self.R_ranging = array([[25, 0, 0, 0],
-                                [0, 25, 0, 0],
-                                [0, 0, 25, 0],
-                                [0, 0, 0, 0.5]])
+        # Spatial terms in m^2 (originally tuned as 20 and 25 cm^2), yaw term in deg^2
+        self.R_pedometer = diag([20 * CM2_TO_M2] * 3 + [0.5])
+        self.R_trilateration = diag([20 * CM2_TO_M2] * 3 + [0.5])
+        self.R_ranging = diag([25 * CM2_TO_M2] * 3 + [0.5])
 
         self.observation_matrix = array([[1, 0, 0, 0, 0, 0, 0, 0],
                                          [0, 0, 1, 0, 0, 0, 0, 0],
@@ -49,7 +40,9 @@ class CustomEKF(ExtendedKalmanFilter):
         # We use the centroid of the observed anchors as rough initial guess
         # we just need self.x to be a rough guess initially to provide a starting value for the non-linear optimization
         position = anchors.get_centroid_for(*(obs.target_id for obs in range_observations if obs.is_anchor))
-        self.x = array([position[0], 0, position[1], 0, position[2], 0, yaw, 0])
+        self.x = array([position[0], 0, position[1], 0, position[2], 0, yaw, 0], dtype=float)
+        # filterpy's default P = I was 1 cm^2 on the spatial terms; keep the same prior in m^2
+        self.P = diag([CM2_TO_M2] * 6 + [1.0, 1.0])
 
     @property
     def pose(self) -> Pose:
@@ -67,14 +60,8 @@ class CustomEKF(ExtendedKalmanFilter):
 
     def set_qf(self):
         # As we integrate to find position, we lose precision. Thus we trust x less than dx/dt, hence the dt*2 vs dt.
-        self.Q = array([[self.dt * 2, 0, 0, 0, 0, 0, 0, 0],
-                        [0, self.dt, 0, 0, 0, 0, 0, 0],
-                        [0, 0, self.dt * 2, 0, 0, 0, 0, 0],
-                        [0, 0, 0, self.dt, 0, 0, 0, 0],
-                        [0, 0, 0, 0, self.dt * 2, 0, 0, 0],
-                        [0, 0, 0, 0, 0, self.dt, 0, 0],
-                        [0, 0, 0, 0, 0, 0, self.dt * 2, 0],
-                        [0, 0, 0, 0, 0, 0, 0, self.dt]])
+        # Spatial (x, vx, y, vy, z, vz) terms were tuned in cm, so they are scaled to m; yaw terms are in deg.
+        self.Q = diag([self.dt * 2 * CM2_TO_M2, self.dt * CM2_TO_M2] * 3 + [self.dt * 2, self.dt])
 
         self.F = eye(8) + array([[0, self.dt, 0, 0, 0, 0, 0, 0],
                                  [0, 0, 0, 0, 0, 0, 0, 0],
@@ -98,7 +85,7 @@ class CustomEKF(ExtendedKalmanFilter):
     def hx_ranging(x, neighbor_positions: ndarray, yaw: float) -> ndarray:
         nb_neighbors = neighbor_positions.shape[0]
 
-        hx = array([0, 0, 0, yaw])
+        hx = array([0.0, 0.0, 0.0, yaw])  # Float, or the m-scale distances would be truncated to ints
         for i in range(3):
             if nb_neighbors > i:
                 hx[i] = linalg.norm([x[0] - neighbor_positions[i][0],
@@ -164,8 +151,8 @@ class CustomEKF(ExtendedKalmanFilter):
 
     def incorporate_ranging_data(self, range_observations:list[RangeObservation], raw_yaw:float):
         """Apply a single batched list of range observations to the current EKF state, without predicting."""
-        anchor_ranges = [(obs.target_id, obs.distance_cm) for obs in range_observations if obs.is_anchor]
-        tag_ranges = [(obs.target_id, obs.target_pose, obs.distance_cm) for obs in range_observations if not obs.is_anchor and obs.target_pose is not None]
+        anchor_ranges = [(obs.target_id, obs.distance_m) for obs in range_observations if obs.is_anchor]
+        tag_ranges = [(obs.target_id, obs.target_pose, obs.distance_m) for obs in range_observations if not obs.is_anchor and obs.target_pose is not None]
 
         if len(anchor_ranges) >= 3:  # Enough anchors for trilateration update, trilaterate position and update EKF
             anchor_pos = []

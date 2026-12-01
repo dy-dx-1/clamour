@@ -6,8 +6,8 @@ from ..interfaces import Pose
 
 
 class Room:
-    def __init__(self, label: str, neighbors: list, x: int, y: int, x_lim: tuple, y_lim: tuple, theta: float = 0.0):
-        """x, y are the center's coordinates;
+    def __init__(self, label: str, neighbors: list, x: float, y: float, x_lim: tuple, y_lim: tuple, theta: float = 0.0):
+        """x, y are the center's coordinates in m;
         x_lim, y_lim are the limits of the room relative to its own center."""
 
         self.label = label

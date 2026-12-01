@@ -20,7 +20,7 @@ those measurements and do their own estimation. `sim.py` collects GT and estimat
 | 6 | Clamour changes | Allowed, but **every change touching `src/clamour` must be approved first.** Simulated interfaces (`SimulationTag`, `simulated_imu`) live in clamour. |
 | 7 | Scale | ≤ 5 tags for initial testing. |
 | 8 | Ranging model | Gaussian noise, max range, fully opaque walls. A richer model (NLOS bias, attenuation, dropouts) comes later. |
-| 9 | Units | **SI (m, s, rad) in the sim.** Clamour is still integer cm (moving to metres later). Convert only at the boundary: `SimulationTag` (m → cm) and `simulated_imu` (m/s² → mg, rad/s → mdps). |
+| 9 | Units | **SI (m, s, rad) in the sim.** ✅ Clamour is also in metres (float), so `SimulationTag` passes ranges/poses through. Only `simulated_imu` converts (m/s² → mg, rad/s → mdps). |
 
 ## Architecture
 
@@ -53,10 +53,10 @@ sim.py (main process)
     the tag process; the authkey is inherited from sim.py. Proxies don't survive a fork, so connect in the process that uses
     them.
 - ✅ **`SimulationTag`** (`src/clamour/interfaces/simulation_tag.py`) behaves like `BitcrazeTag`, with no clamour TDMA changes:
-  - **Ranging:** `world.range()` gives metres, returned to clamour as integer cm. For a tag target, it also returns that
+  - **Ranging:** `world.range()` gives metres, returned to clamour as is. For a tag target, it also returns that
     tag's last published pose.
   - **Pose publishing:** `receive_data()` (TDMA process) publishes its `SharedPose` in Bitcraze's TWR report layout
-    (9 ints, no angles, `xx == 0` = no pose). This mirrors Bitcraze answering ranging from inside `receive_data()`, so
+    (9 floats in m / m², no angles, `xx == 0` = no pose). This mirrors Bitcraze answering ranging from inside `receive_data()`, so
     pose-sharing bugs stay visible.
   - **Listen windows:** `receive_data()` → `world.listen(15 ms)` returns the first frame heard. `broadcast` only reaches
     reachable tags that are listening at that moment, so messages arrive without delay (TDMA sync depends on that) and are
@@ -116,7 +116,7 @@ sim.py (main process)
    `line_of_sight`. `SquareMap` has walls and an optional interior wall.
 2. ✅ **Trajectories** (`sim/trajectory.py`). Spline path + smooth speed profile: velocity, acceleration and yaw rate are continuous
    and zero at rest. Paths are checked against the map; random paths are seeded per tag. Check with `sim/plot_trajectories.py`.
-3. ✅ **World** (`sim/world.py`), see Architecture. Anchors fall back to clamour's (cm → m), and it warns if a tag starts with
+3. ✅ **World** (`sim/world.py`), see Architecture. Anchors fall back to clamour's, and it warns if a tag starts with
    fewer than 4 anchors reachable.
 4. ✅ **World server** (`sim/world_server.py`), see Architecture.
 5. ✅ **`SimulationTag`**, see Architecture.

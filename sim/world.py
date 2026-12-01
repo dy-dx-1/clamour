@@ -48,9 +48,9 @@ class _TagIMU:
     start_tick: int             # Timestamp counter value when the IMU is created (32-bit counter)
 
 def clamour_anchors() -> dict[int, tuple[float, float, float]]:
-    """Anchors from clamour's config.py, converted from cm to m."""
+    """Anchors from clamour's config.py (m)."""
     from clamour.interfaces.anchors import Anchors  # Applies clamour's floor-level offsets
-    return {anchor_id: tuple(c / 100 for c in position) for anchor_id, position in Anchors().anchors_dict.items()}
+    return dict(Anchors().anchors_dict)
 
 class World:
     def __init__(self, world_map: BaseMap, anchors: dict, tag_specs: dict, seed: int, uwb_range: float,

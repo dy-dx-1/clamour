@@ -2,7 +2,9 @@ import os
 import csv
 import math
 from .room import Room
-from ..custom_terminal import print 
+from ..custom_terminal import print
+
+CM_TO_M = 0.01
 
 class RoomLoader:
     @staticmethod
@@ -15,11 +17,12 @@ class RoomLoader:
 
     @staticmethod
     def create_room(room_data: list) -> Room:
+        """The CSV is in cm; rooms are built in m like the rest of clamour."""
         label = room_data[0]
-        x = int(room_data[5])
-        y = int(room_data[6])
-        x_lim = (int(room_data[3]), int(room_data[3]))
-        y_lim = (int(room_data[4]), int(room_data[4]))
+        x = int(room_data[5]) * CM_TO_M
+        y = int(room_data[6]) * CM_TO_M
+        x_lim = (int(room_data[3]) * CM_TO_M, int(room_data[3]) * CM_TO_M)
+        y_lim = (int(room_data[4]) * CM_TO_M, int(room_data[4]) * CM_TO_M)
         theta = RoomLoader.orientation_from_corners(room_data[7:])
         neighbors = list(room_data[-1].split(','))
 

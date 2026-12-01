@@ -18,7 +18,7 @@ class RangeObservation:
     """One UWB range with its acquisition time on the estimator clock."""
 
     target_id: int
-    distance_cm: float
+    distance_m: float
     event_time_ns: int
     is_anchor: bool
     target_pose: Pose | None = None

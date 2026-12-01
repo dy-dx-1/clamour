@@ -10,7 +10,7 @@ Behaves like BitcrazeTag from clamour's point of view:
   Bitcraze tag answers a ranging request with its pose from inside receive_data().
 - Calls take about as long as on hardware (emulated UWB timing below), because TDMA slot logic depends on it.
 
-The World works in SI units; this class converts to clamour's integer cm.
+The World and clamour both work in SI units (m), so no conversion is needed.
 """
 import os
 import time
@@ -146,26 +146,23 @@ class SimulationTag(Tag):
     def orientation(self) -> list:
         return self.pose.angles
 
-    def ranging(self, target_id: int) -> tuple[int | None, Pose | None]:
+    def ranging(self, target_id: int) -> tuple[float | None, Pose | None]:
         start = time.perf_counter()
         distance_m, report = self.world.range(self._id, target_id)
         _sleep_until(start + (TWR_SUCCESS_DURATION if distance_m is not None else TWR_FAILURE_DURATION))
         if distance_m is None:
             return None, None
-        distance_cm = round(distance_m * 100)
-        if distance_cm <= 0:
-            return None, None
-        return distance_cm, (self._pose_from_report(report) if report is not None else None)
+        return distance_m, (self._pose_from_report(report) if report is not None else None)
 
-    def _pose_report(self) -> tuple[int, ...]:
+    def _pose_report(self) -> tuple[float, ...]:
         """This tag's pose in Bitcraze's TWR report layout: x, y, z, xx, yy, zz, xy, xz, yz (zeros if no covariance)."""
         pose = self.pose
         c = pose.covar
-        covar = (0,) * 6 if c is None else (c[0][0], c[1][1], c[2][2], c[0][1], c[0][2], c[1][2])
-        return tuple(int(value) for value in (*pose.coordinates, *covar))
+        covar = (0.0,) * 6 if c is None else (c[0][0], c[1][1], c[2][2], c[0][1], c[0][2], c[1][2])
+        return tuple(float(value) for value in (*pose.coordinates, *covar))
 
     @staticmethod
-    def _pose_from_report(report: tuple[int, ...]) -> Pose | None:
+    def _pose_from_report(report: tuple[float, ...]) -> Pose | None:
         """Same as BitcrazeTag.extract_report_neighbor_info: xx == 0 means the tag had no covariance to share."""
         x, y, z, xx, yy, zz, xy, xz, yz = report
         if xx == 0:

@@ -476,7 +476,7 @@ class StateEstimator:
         coalesced_anchors = [
             RangeObservation(
                 target_id=target_id,
-                distance_cm=median(item.distance_cm for item in grouped),
+                distance_m=median(item.distance_m for item in grouped),
                 event_time_ns=max(item.event_time_ns for item in grouped),
                 is_anchor=True,
             )
@@ -520,8 +520,7 @@ class StateEstimator:
         self.pose_callback(pose)
 
         if DYNAMIC_MIST:
-            meters = [coord/100 for coord in pose.coordinates]
-            packet = struct.pack("<ifff", self.tag.tag_id, *meters)
+            packet = struct.pack("<ifff", self.tag.tag_id, *pose.coordinates)
             self._socket.sendto(packet, self.sock_dest)
 
         if SAVE_TO_CSV and message is not None:

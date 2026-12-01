@@ -14,7 +14,8 @@ PLACEHOLDER = "xxx_yyy_zzz"  # file name template example: xxx_yyy_zzz_HH_FF_TTT
 PATH = "../../chambord_flacs/"
 SOUND_XYZ_FILES_JSON = '../sound/xyz_files.json'
 EXTENSION = ".flac"
-ORIGIN = [2.8, 0.4, 195.9]
+ORIGIN = [2.8, 0.4, 195.9]  # cm
+M_TO_CM = 100
 
 
 class SoundManager(object):
@@ -95,9 +96,10 @@ class SoundManager(object):
         while True:
             if not self.sound_queue.empty():
                 message = SoundMessage.load(*self.sound_queue.get_nowait())
-                scaled_position = Pose(message.pose.x,
-                                       message.pose.y,
-                                       min(message.pose.z, 225))
+                # The sound grid (ORIGIN, file indexes) is in cm, clamour poses are in m
+                scaled_position = Pose(message.pose.x * M_TO_CM,
+                                       message.pose.y * M_TO_CM,
+                                       min(message.pose.z * M_TO_CM, 225))
                 self.cyclic_call(scaled_position)
             else:
                 sleep(0.01) # NOTE: added to reduce CPU load, confirm

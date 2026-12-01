@@ -11,8 +11,8 @@ from clamour.interfaces import Pose
 def on_new_pose_estimated(pose: Pose) -> None:
     print(
         text=(
-            f"Pose estimated: x: {pose.x}, y: {pose.y}, "
-            f"z: {pose.z}, yaw: {pose.heading}"
+            f"Pose estimated (m): x: {pose.x:.3f}, y: {pose.y:.3f}, "
+            f"z: {pose.z:.3f}, yaw: {pose.heading:.1f}"
         ),
         status="info",
         type="loc",

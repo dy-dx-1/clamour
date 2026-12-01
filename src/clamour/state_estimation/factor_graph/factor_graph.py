@@ -5,29 +5,31 @@ from ...sensor_events import RangeObservation, TimedIMUSample
 from ...custom_terminal import print 
 from ...interfaces import Anchors, Pose
 from ...estimator_clock import NANOSECONDS_PER_SECOND
-from ...config import (ANCHOR_POS_UNCERTAINTY_CM,
-                       IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG, IMU_ACCEL_WALK_COV_MG2_PER_S,
-                       IMU_GYRO_WALK_COV_MDPS2_PER_S)
+from ...config import (ANCHOR_POS_UNCERTAINTY_M,
+                       IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG,
+                       IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S)
 ANCHORS = Anchors()
 
-### Defining noise models 
-# GTSAM factors use cm-based spatial units and radians for angular quantities.
+### Defining noise models
+# GTSAM factors use SI units: m-based spatial units and radians for angular quantities.
 # Pose converts the posterior angles back to degrees at the public boundary.
-ANCHOR_POS_NOISE = gt.noiseModel.Diagonal.Sigmas([ANCHOR_POS_UNCERTAINTY_CM] * 3)
-RANGING_NOISE = gt.noiseModel.Isotropic.Sigma(1, 15)  # 15 cm
-INITIAL_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 1.0)  # cm/s; stationary bootstrap
-CONSTANT_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 50.0)  # cm/s; deliberately loose
+ANCHOR_POS_NOISE = gt.noiseModel.Diagonal.Sigmas([ANCHOR_POS_UNCERTAINTY_M] * 3)
+RANGING_NOISE = gt.noiseModel.Isotropic.Sigma(1, 0.15)  # m
+INITIAL_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.01)  # m/s; stationary bootstrap
+CONSTANT_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.5)  # m/s; deliberately loose
 # Initial pose prior: 2deg on each body-frame rotation axis (LSM6 attitude err is 1.5), position left free (set by the ranges)
-INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 3 + [1e5] * 3)
+INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 3 + [1e2] * 3)
+# Constant-velocity odometry: rotation (rad) then translation (m). Very loose, except on z where less movement is expected.
+CONSTANT_VEL_ODOMETRY_NOISE = gt.noiseModel.Diagonal.Sigmas([0.05, 0.05, 0.05, 0.5, 0.5, 0.2])
 
-GRAVITY_CM_S2 = 980.665  # cm/s^2
-MG_TO_CM_PER_S2 = GRAVITY_CM_S2 / 1000
+GRAVITY_M_S2 = 9.80665  # m/s^2
+MG_TO_M_PER_S2 = GRAVITY_M_S2 / 1000
 MDPS_TO_RAD_PER_S = 0.001*np.pi/180
-IMU_ACCEL_INITIAL_BIAS = IMU_ACCEL_INITIAL_BIAS_MG  * MG_TO_CM_PER_S2
-IMU_ACCEL_WALK_COV = IMU_ACCEL_WALK_COV_MG2_PER_S * MG_TO_CM_PER_S2**2
+IMU_ACCEL_INITIAL_BIAS = IMU_ACCEL_INITIAL_BIAS_MG  * MG_TO_M_PER_S2
+IMU_ACCEL_WALK_COV = IMU_ACCEL_WALK_COV_MG2_PER_S * MG_TO_M_PER_S2**2
 IMU_GYRO_WALK_COV = IMU_GYRO_WALK_COV_MDPS2_PER_S * MDPS_TO_RAD_PER_S**2
-IMU_ACCEL_INITIAL_BIAS_STD = IMU_ACCEL_INITIAL_BIAS_STD_MG * MG_TO_CM_PER_S2
-IMU_INTEGRATION_COVAR = (1e-5)**2 * np.eye(3) # Represents uncertainty due to the discrete numerical integration method. Low importance & hardware independent. Value set to common GTSAM example's. 
+IMU_ACCEL_INITIAL_BIAS_STD = IMU_ACCEL_INITIAL_BIAS_STD_MG * MG_TO_M_PER_S2
+IMU_INTEGRATION_COVAR = (1e-7)**2 * np.eye(3) # Represents uncertainty due to the discrete numerical integration method. Low importance & hardware independent.
 
 
 class FactorGraph: 
@@ -46,7 +48,7 @@ class FactorGraph:
         - initial_state_time_ns: EstimatorClock timestamp of the initial graph state
         NOTE on units:
         - All internal angle units are **radians**
-        - All internal spatial units are **cm-based**
+        - All spatial units are **m-based** 
             - IMU samples, covariance densities, the gyro bias and the attitude prior are converted from mg/mdps/deg-based units at the graph boundary.
         """
         self.last_state_time_ns = initial_state_time_ns
@@ -68,7 +70,7 @@ class FactorGraph:
         if imu_accel_covar_density_mg2_s is not None and imu_gyro_covar_density_mdps2_s is not None:
             if imu_gyro_initial_bias_mdps is None or imu_gyro_initial_bias_std_mdps is None:
                 raise ValueError("An initial gyro bias and its std are required when the factor graph is initialized with an IMU")
-            self.imu_accel_covar_density = imu_accel_covar_density_mg2_s * np.eye(3) * MG_TO_CM_PER_S2**2
+            self.imu_accel_covar_density = imu_accel_covar_density_mg2_s * np.eye(3) * MG_TO_M_PER_S2**2
             self.imu_gyro_covar_density = imu_gyro_covar_density_mdps2_s * np.eye(3) * MDPS_TO_RAD_PER_S**2
             gyro_initial_bias = np.asarray(imu_gyro_initial_bias_mdps, dtype=float) * MDPS_TO_RAD_PER_S
             gyro_initial_bias_std = np.asarray(imu_gyro_initial_bias_std_mdps, dtype=float) * MDPS_TO_RAD_PER_S
@@ -145,7 +147,7 @@ class FactorGraph:
             # Kept on both motion paths so the next link always starts from the latest bias posterior.
             self._bias = self.isam.calculateEstimateConstantBias(gt.symbol('b', new_state_id))
             self.pim.resetIntegrationAndSetBias(self._bias)
-        # Updating covariance. No need to cast to int here as update_covar called in estimator.py will do it
+        # Updating covariance (m^2)
         covariance = self.isam.marginalCovariance(x_new)
         self.covars = (
             covariance[3, 3],
@@ -212,7 +214,7 @@ class FactorGraph:
         - gyro_initial_bias_std: per-axis std of the initial gyroscope bias in rad/s
         """
         # Defining Z axis pointing up. The factor will then handle gravity measurements internally. 
-        pim_params = gt.PreintegrationCombinedParams.MakeSharedU(GRAVITY_CM_S2)
+        pim_params = gt.PreintegrationCombinedParams.MakeSharedU(GRAVITY_M_S2)
         # Defining covariances (noise models) 
         pim_params.setAccelerometerCovariance(self.imu_accel_covar_density)
         pim_params.setGyroscopeCovariance(self.imu_gyro_covar_density)
@@ -253,12 +255,12 @@ class FactorGraph:
         """
         Adds anchor and tag range observations to a graph state without adding a prior or solving for it.
         """
-        #range_str = lambda ro: f"{ro.target_id}: {ro.distance_cm}cm"
+        #range_str = lambda ro: f"{ro.target_id}: {ro.distance_m:.3f}m"
         #print(f"Adding range observations {[range_str(ro) for ro in range_observations]}", 'info', 'loc')
-        x = gt.symbol('x', state_key) 
+        x = gt.symbol('x', state_key)
         for observation in range_observations:
             target_id = observation.target_id
-            distance = observation.distance_cm
+            distance = observation.distance_m
             if observation.is_anchor:
                 anchor = gt.symbol('a', target_id)
                 if target_id not in self.seen_anchors:
@@ -327,7 +329,7 @@ class FactorGraph:
         if duration_ns == 0:
             return
         self.pim.integrateMeasurement(
-            sample.acceleration * MG_TO_CM_PER_S2,
+            sample.acceleration * MG_TO_M_PER_S2,
             sample.angular_velocity * MDPS_TO_RAD_PER_S,
             duration_ns / NANOSECONDS_PER_SECOND,
         )
@@ -355,7 +357,6 @@ class FactorGraph:
             # this takes the orientation of the previous pose and uses it to convert the global displacement into a local one 
             delta_body = pose.rotation().unrotate(delta_world)
             return delta_body
-        ODOMETRY_NOISE = gt.noiseModel.Diagonal.Sigmas([0.05, 0.05, 0.05, 50, 50, 20]) # ~~~constant velocity so very loose (except on z cause expect less mvt that way)
         x = gt.symbol('x', current_state_id)
         v = gt.symbol('v', current_state_id)
         ## Using BetweenFactor to loosely link states. This is the structural analogue of a Kalman Filter's prediction step. 
@@ -367,7 +368,7 @@ class FactorGraph:
         # Motion model
         delta_local_frame = constant_velocity_model(self._state) # Supposing constant velocity, what would be the local vector to the new state?
         relative_mvt = gt.Pose3( gt.Rot3.Ypr(0,0,0), delta_local_frame )  
-        graph.add(gt.BetweenFactorPose3(x_prev, x, relative_mvt, ODOMETRY_NOISE))
+        graph.add(gt.BetweenFactorPose3(x_prev, x, relative_mvt, CONSTANT_VEL_ODOMETRY_NOISE))
         initial_values.insert(x, self._state.pose().compose(relative_mvt))
         # Carry the velocity through range-only intervals so every state has a
         # valid V(k), including the path used by ``advance_to`` to form NavState.

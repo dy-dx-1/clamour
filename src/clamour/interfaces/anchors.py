@@ -3,7 +3,7 @@ import numpy as np
 
 class Anchors:
     def __init__(self):
-        self.floor_height = 1890 - 30
+        self.floor_height = 18.90 - 0.30  # m
         self.anchors_dict = self.load_anchors_from_config() # Dict of ALL deployed anchors {anchor_id: (x, y, z)}
 
     def load_anchors_from_config(self) -> dict[int, tuple[float, float, float]]:

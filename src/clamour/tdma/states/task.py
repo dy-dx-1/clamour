@@ -90,7 +90,7 @@ class Task(TDMAState):
                 range_observations.append(
                     RangeObservation(
                         target_id=target_id,
-                        distance_cm=z,
+                        distance_m=z,
                         event_time_ns=range_time_ns,
                         is_anchor=is_anchor,
                         target_pose=target_pose,

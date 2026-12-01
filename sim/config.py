@@ -17,7 +17,7 @@ SEED = 0
 ### Map, any BaseMap from maps/
 MAP = SquareMap(side_length=7.0, obstacles=False)
 
-### Anchors {id: (x, y, z)} in m. If empty, clamour's config.ANCHORS is used (converted from cm).
+### Anchors {id: (x, y, z)} in m. If empty, clamour's config.ANCHORS is used.
 # Anchors must be in the map's free space.
 ANCHORS = {}
 

@@ -33,7 +33,7 @@ TWR_REPORT = 0x04
 
 REPORT_HEADER_SIZE = 23
 REPORT_TIMESTAMP_SIZE = 15
-REPORT_NEIGHBOR_INFO = struct.Struct('<9i')  # x, y, z, xx, yy, zz, xy, xz, yz
+REPORT_NEIGHBOR_INFO = struct.Struct('<9f')  # float32: x, y, z [m], xx, yy, zz, xy, xz, yz [m^2]
 
 DW_PAUSE_DELAY = 0.005    # Delay used to give some time for the DW to reset between loops 
 
@@ -224,11 +224,11 @@ class BitcrazeTag(Tag):
         if R3: 
             # Report consists of header + 5 bytes each for R1, T2, R3 (40bit clock timings) + tag position and covariance
             report = self.gen_twr_msg_header(requester_id, 'REPORT', twr_seq) + list(R1.to_bytes(5, 'little') + T2.to_bytes(5, 'little') + R3.to_bytes(5, 'little'))
-            # The tag position and covariance is sent as 9 signed ints [x, y, z, xx, yy, zz, xy, xz, yz]
+            # The tag position and covariance is sent as 9 float32 [x, y, z, xx, yy, zz, xy, xz, yz] in m and m^2
             pose = self.pose
             covariance = pose.covar
             if covariance is None: # If covar is not ready, we'll send 0s everywhere (impossible), if the other tag sees this they'll ignore our message
-                covariance = np.array([[0,0,0],[0,0,0],[0,0,0]])
+                covariance = np.zeros((3, 3))
             try:                 
                 neighbor_info = REPORT_NEIGHBOR_INFO.pack(
                     *pose.coordinates,
@@ -300,13 +300,13 @@ class BitcrazeTag(Tag):
             return None 
         return Pose(x, y, z, covar=(xx, yy, zz, xy, xz, yz))
 
-    def compute_range(self, target_id:int) -> tuple[int | None, Pose | None]:
+    def compute_range(self, target_id:int) -> tuple[float | None, Pose | None]:
         """
-        Computes the distance in cm between the tag and another device. If the other device is a tag, also returns its Pose (which also holds covar).
-        
-        TODO: a more thorough testing of timeouts to actually figure out what is a good reliable value 
-        RETURNS: 
-        - Measured distance in cm if successful, None if not
+        Computes the distance in m between the tag and another device. If the other device is a tag, also returns its Pose (which also holds covar).
+
+        TODO: a more thorough testing of timeouts to actually figure out what is a good reliable value
+        RETURNS:
+        - Measured distance in m if successful, None if not
         - Pose of the target, if it's a tag
         """
         if self.is_anchor(target_id): 
@@ -341,7 +341,7 @@ class BitcrazeTag(Tag):
             T_rp1 = compute_clock_delta(int.from_bytes(T2, byteorder='little'), int.from_bytes(R1, byteorder='little'))
             T_rp2 = compute_clock_delta(T3, R2)
             tof_ticks = ((T_r1 * T_r2) - (T_rp1 * T_rp2)) / (T_r1+T_r2+T_rp1+T_rp2)
-            distance = int((tof_ticks + ANTENNA_TICK_DELAY) * self._dw.TIME_UNIT * SPEED_OF_LIGHT * 100) # in cm
+            distance = (tof_ticks + ANTENNA_TICK_DELAY) * self._dw.TIME_UNIT * SPEED_OF_LIGHT # in m
             if distance<=0: 
                 distance = None 
             # We got the distance, if it's a tag, also extract it's position and covariance from the response 
@@ -349,7 +349,7 @@ class BitcrazeTag(Tag):
                 target_coords = self.extract_report_neighbor_info(report) # if neighbor doesn't give position AND covar, this is None 
         return distance, target_coords
 
-    def ranging(self, target_id:int) -> tuple[int | None, Pose | None]:
+    def ranging(self, target_id:int) -> tuple[float | None, Pose | None]:
         # TODO add to docstring, returns range and target Pose if it is a tag.
         # NOTE leaving as separate function in case want to avg/median measurements here 
         distance, target_pos = self.compute_range(target_id) 

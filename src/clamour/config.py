@@ -57,16 +57,16 @@ UDP_PORT = 5005
 
 ### Anchor definition 
 # Anchors are represented by dicts in a tuple 
-# Anchor IDs are expected to be >0 and <=10. Spatial coordinates are in cm.
-ANCHORS = ({'id': 1, 'level': 0, 'x': 473.6, 'y': 219.4, 'z': 121.3}, 
-           {'id': 2, 'level': 0, 'x': 137.3, 'y': 552.0, 'z': 219}, 
-           {'id': 3, 'level': 0, 'x': 137.2, 'y':  15.0, 'z': 12.8}, 
-           {'id': 4, 'level': 0, 'x': 473.6, 'y': 219.4, 'z': 30.2}, 
-           {'id': 5, 'level': 0, 'x':  79.3, 'y': 297.1, 'z': 219}, 
-           {'id': 6, 'level': 0, 'x': 458.2, 'y': 604.0, 'z': 146}, 
-           {'id': 7, 'level': 0, 'x':  22.3, 'y':  45.8, 'z': 219}, 
-           {'id': 8, 'level': 0, 'x': 504.5, 'y': 419.4, 'z': 107})
-ANCHOR_POS_UNCERTAINTY_CM = 5.0  # +/- precision on each anchor coordinate, in cm
+# Anchor IDs are expected to be >0 and <=10. Spatial coordinates are in m.
+ANCHORS = ({'id': 1, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 1.213},
+           {'id': 2, 'level': 0, 'x': 1.373, 'y': 5.520, 'z': 2.190},
+           {'id': 3, 'level': 0, 'x': 1.372, 'y': 0.150, 'z': 0.128},
+           {'id': 4, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 0.302},
+           {'id': 5, 'level': 0, 'x': 0.793, 'y': 2.971, 'z': 2.190},
+           {'id': 6, 'level': 0, 'x': 4.582, 'y': 6.040, 'z': 1.460},
+           {'id': 7, 'level': 0, 'x': 0.223, 'y': 0.458, 'z': 2.190},
+           {'id': 8, 'level': 0, 'x': 5.045, 'y': 4.194, 'z': 1.070})
+ANCHOR_POS_UNCERTAINTY_M = 0.05  # +/- precision on each anchor coordinate, in m
 
 ### ----------------------- VALIDATION CHECKS ----------------------- ### 
 assert TAG_TYPE in ("Bitcraze", "Pozyx", "Synthetic") 

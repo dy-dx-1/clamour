@@ -147,15 +147,15 @@ class Tag(ABC):
         """
 
     @abstractmethod
-    def ranging(self, target_id:int) -> tuple[int|None, Pose|None]:
+    def ranging(self, target_id:int) -> tuple[float|None, Pose|None]:
         """
-        Calculates a UWB range measurement in cm between the tag and another device. 
+        Calculates a UWB range measurement in m between the tag and another device.
         If the target is another tag, also returns that tag's Pose, which holds position and covariance.
-        
+
         ARGS:
-            - target_id: ID of the target device (int) 
-        
+            - target_id: ID of the target device (int)
+
         RETURNS:
-            - distance in cm or None
+            - distance in m or None
             - Pose of the other tag if it is one
         """

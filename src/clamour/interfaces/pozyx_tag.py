@@ -232,11 +232,11 @@ class PozyxTag(Tag):
             print(f"PozyxTag.trilaterate_position: {str(s)}", 'error', 'loc')
 
         if status == POZYX_SUCCESS: 
-            return Pose(pos.x / 10, pos.y / 10, pos.z / 10)
+            return Pose(pos.x / 1000, pos.y / 1000, pos.z / 1000) # Pozyx mm to m
         else: 
             return None 
 
-    def ranging(self, target_id) -> tuple[int | None, Pose | None]:
+    def ranging(self, target_id) -> tuple[float | None, Pose | None]:
         range_measure = DeviceRange() 
         try: 
             status = self._pozyx_serial.doRanging(target_id, range_measure)
@@ -248,6 +248,6 @@ class PozyxTag(Tag):
             # Since we don't care about pozyx anymore and just keeping basic compatibility for testing
             # not spending time adding neighbor covariance sharing or checking if it's possible 
             # pozyx will simply not support neighbor ranging with the factor graph. 
-            return (range_measure.distance // 10, None) # Convert Pozyx hardware units to cm
+            return (range_measure.distance / 1000, None) # Convert Pozyx hardware units (mm) to m
         else: 
             return (None, None)

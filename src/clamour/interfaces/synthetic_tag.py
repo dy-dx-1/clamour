@@ -11,8 +11,8 @@ from typing import Literal
 ACTIVE_TAGS = [100, 101, 102]
 VISIBLE_ANCHORS = [1,2,3,4,5,6,7,8]
 ANCHORS_DICT = Anchors().anchors_dict
-# The fake position 
-FAKE_POS = (286, 296, 40)
+# The fake position in m
+FAKE_POS = (2.86, 2.96, 0.40)
 
 class SyntheticTag(Tag):
     """
@@ -91,6 +91,6 @@ class SyntheticTag(Tag):
     def orientation(self) -> list:
         return self.pose.angles 
 
-    def ranging(self, target_id:int) -> tuple[int|None, Pose|None]:
+    def ranging(self, target_id:int) -> tuple[float|None, Pose|None]:
         dist_vect = np.array(FAKE_POS) - np.array(ANCHORS_DICT[target_id])
-        return round(np.linalg.norm(dist_vect)), None 
+        return float(np.linalg.norm(dist_vect)), None
