@@ -25,10 +25,11 @@ ANCHORS = {}
 # Every spec has:     motion, z (fixed height, m), speed (nominal cruise speed, m/s)
 # motion="waypoints": waypoints: [(x, y), ...]. Starts at the first waypoint and stops at the last one.
 # motion="random":    start: (x, y), n_waypoints: number of random waypoints after start. Stops at the last one.
-TAGS = {
-    11: {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]},
-    12: {'motion': 'random', 'z': 0.4, 'speed': 0.5, 'start': (3.0, 3.0), 'n_waypoints': 8},
-}
+TAGS = {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]}
+#TAGS = {
+#    11: {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]},
+#    12: {'motion': 'random', 'z': 0.4, 'speed': 0.5, 'start': (3.0, 3.0), 'n_waypoints': 8},
+#}
 
 ### Motion
 # Tags stay still until every tag has published its first estimate (clamour needs them still for IMU init, and
@@ -50,6 +51,10 @@ IMU_GYRO_NOISE_DENSITY = 3.8e-3 * np.pi / 180  # rad/s/sqrt(Hz) (3.8 mdps/sqrt(H
 IMU_GYRO_BIAS_STD = 0.5 * np.pi / 180          # rad/s, per-axis std of each tag's constant gyro bias
 IMU_CLOCK_RATE_ERROR = 0.006                   # Relative rate error of the IMU's sample/timestamp clock (real unit: ~0.6%)
 
+### Run control
+SUMMARY_PERIOD_S = 1.0  # Refresh period of sim.py's summary table
+RUN_DURATION_S = None   # Stop automatically after this long (s). None: run until Ctrl+C
+
 ### Clamour config overrides, applied to every simulated tag (any name from src/clamour/config.py)
 # The sim always sets TAG_ID and ANCHORS. The SimulatedIMU replaces whatever IMU_TYPE names; IMU_TYPE None means no IMU.
 # Example: {'TDMA_MSGS': False, 'DEVICE_MSGS': False} to quiet the terminal, {'IMU_TYPE': None} for constant velocity.
@@ -59,6 +64,7 @@ CLAMOUR_OVERRIDES = {}
 assert UWB_RANGE > 0 and UWB_NOISE >= 0
 assert IMU_SAMPLE_RATE_HZ > 0 and IMU_ACCEL_NOISE_DENSITY >= 0 and IMU_GYRO_NOISE_DENSITY >= 0 and IMU_GYRO_BIAS_STD >= 0
 assert abs(IMU_CLOCK_RATE_ERROR) < 0.1
+assert SUMMARY_PERIOD_S > 0 and (RUN_DURATION_S is None or RUN_DURATION_S > 0)
 assert MOTION_START_DELAY_S >= 0 and TAG_MAX_ACCEL > 0
 assert 0 < RANDOM_SEGMENT_LENGTH[0] <= RANDOM_SEGMENT_LENGTH[1]
 for _tag_id, _spec in TAGS.items():

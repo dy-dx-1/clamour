@@ -27,7 +27,7 @@ those measurements and do their own estimation. `sim.py` collects GT and estimat
 ```
 sim.py (main process)
  ├─ World + server thread ── GT, map, anchors, measurements, published poses, broadcasts
- ├─ snapshot loop ── samples GT + estimates for terminal output / logs (does NOT drive time)
+ ├─ main loop ── collects estimates, starts motion, refreshes the summary table (does NOT drive time)
  └─ per tag: spawned process (tag_process.run_tag) → patch clamour.config → import clamour → swap tag/IMU → Clamour.start()
        ├─ estimator process ── simulated_imu  ──┐
        └─ TDMA process      ── SimulationTag  ──┴─► IPC requests to the World server
@@ -83,7 +83,19 @@ sim.py (main process)
   3. `Clamour.start()`. Each estimate goes on a queue to sim.py as `(tag_id, monotonic time, (x, y, z), heading deg,
      covariance or None)`.
   - `validate()` (called by sim.py before spawning) checks what the sim overrides, because clamour validated its own values
-    before the patch: tag IDs, anchor IDs, override names, and EKF ⇒ no IMU.
+    before the patch: tag IDs, anchor IDs, override names, and EKF ⇒ no IMU. `SAVE_TO_CSV` is always forced off.
+  - First, the tag process becomes its own process group (`os.setpgrp()`) and redirects stdout/stderr at the fd level to
+    `sim_logs/tag_<id>.log`, which also catches clamour's forked children and C-level output.
+- ✅ **`sim.py`** (`python sim/sim.py` from the repo root):
+  - Builds and serves the World, validates, then spawns one `run_tag` per tag (`spawn` context).
+  - Starts motion once every tag has published.
+  - Refreshes a summary table every `SUMMARY_PERIOD_S`: per tag, GT vs latest estimate (xy and z error, σxy), heading, the
+    estimate's age, and xy RMSE since motion started. Each estimate is compared with GT at its publish time, which adds a lag
+    error of about 35 ms × speed.
+  - **Stops** on Ctrl+C (which only reaches sim.py), after `RUN_DURATION_S`, or when any tag process dies. It SIGTERMs, then
+    SIGKILLs, each tag's process group.
+  - Limitation: if a clamour child (e.g. the estimator) dies, its tag process keeps running, so it's not detected. It shows
+    as a growing estimate age.
 
 ## Clamour changes
 
@@ -103,17 +115,15 @@ sim.py (main process)
 ## Things not to forget
 
 - **Spawning:** tag processes use a `spawn` context (fresh interpreter, so the config patch happens first). Clamour's own children
-  still fork. sim.py must not import clamour modules other than `clamour.config` at module level: spawned children re-import
-  it, and the guard in `run_tag` would raise.
+  still fork. Sim modules must not import clamour (other than `clamour.config`) at module level: spawned children re-import
+  sim.py, and the guard in `run_tag` would raise.
 - **Clamour imports every tag driver** (`dw1000_spi`, `pypozyx`) in `clamour.py`, so the sim machine needs them installed.
-- **`SAVE_TO_CSV`** would make every tag write the same `pose_estimation.csv`. Keep it off; the sim logs instead (step 9).
 - **Geometry:** each tag has a fixed height. Ranges are 3D distances; line of sight is a 2D check on the grid.
 - **Startup:**
   - The IMU init needs the tag still for ~2 s.
   - The estimator starts only after a batch with ≥ 4 anchor ranges.
   - TDMA ranges only after SYNC (5 s) and scheduling (12–24 s), so the first estimate comes ~20–30 s after start. That's why
     motion waits for every tag's first estimate (see World).
-- **Shutdown:** `Clamour.start()` never returns, so the sim must terminate each tag's process tree.
 - **CPU:** about 2 busy processes per tag, plus GTSAM. Check that TDMA timing stays sane at 5 tags.
 - **Imports:** sim modules import each other by plain name, so run them as scripts from the repo root (`python sim/sim.py`).
   `sim/config.py` puts `src/` on `sys.path` so clamour is importable.
@@ -130,8 +140,7 @@ sim.py (main process)
 5. ✅ **`SimulationTag`**, see Architecture.
 6. ✅ **`SimulatedIMU`**, see Architecture.
 7. ✅ **Clamour hooks**: none needed in clamour; `sim/tag_process.py` overrides config and factories, see Architecture.
-8. **`sim.py`**: build and serve the World, `validate()`, spawn one `run_tag` per tag, start motion once every tag has
-   published, run the snapshot loop and a terminal summary (GT vs estimate error), and shut down cleanly.
+8. ✅ **`sim.py`**, see Architecture.
 9. **Logging**: GT + estimates to file for offline metrics (RMSE etc.).
 10. **Validation**: single static tag → single moving tag → 5 tags with inter-tag ranging.
 
