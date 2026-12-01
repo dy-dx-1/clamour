@@ -32,6 +32,13 @@ IMU_GYRO_WALK_COV = IMU_GYRO_WALK_COV_MDPS2_PER_S * MDPS_TO_RAD_PER_S**2
 IMU_ACCEL_INITIAL_BIAS_STD = IMU_ACCEL_INITIAL_BIAS_STD_MG * MG_TO_M_PER_S2
 IMU_INTEGRATION_COVAR = (1e-4)**2 * np.eye(3) # m^2. Uncertainty from the discrete numerical integration method, hardware independent. Same value as the GTSAM examples (1e-8 m^2).
 
+### Conditioning debug: keeps a copy of the full graph and prints the condition number of its whitened Jacobian A.
+# Dense SVD, so cost grows ~states^3: only active for the first CONDITIONING_MAX_STATES states. Always prints if an update fails.
+PRINT_CONDITIONING = True
+CONDITIONING_MAX_STATES = 150
+CONDITIONING_PERIOD = 10   # Print every N states
+KEY_DIMS = {'x': 6, 'v': 3, 'b': 6, 'a': 3, 't': 3}  # Tangent dimension per variable type (x = [rot, pos])
+
 
 class FactorGraph: 
     def __init__(self, range_observations:list[RangeObservation], prior_ypr:tuple[float, float, float], initial_state_time_ns:int, imu_accel_covar_density_mg2_s:float | None = None, imu_gyro_covar_density_mdps2_s:float | None = None,
@@ -62,6 +69,9 @@ class FactorGraph:
         isam_params = gt.ISAM2Params()
         isam_params.setFactorization("QR")
         self.isam = gt.ISAM2(isam_params)
+        # Conditioning debug copies of everything given to iSAM (see PRINT_CONDITIONING)
+        self._debug_graph = gt.NonlinearFactorGraph()
+        self._debug_values = gt.Values()
 
         ## Initializing graph 
         initial_state_key = self.state_counter 
@@ -142,7 +152,7 @@ class FactorGraph:
         self._add_ranging_data(new_state_id, graph, initial_values, range_observations)
 
         ## Updating graph and internal data with the posterior
-        self.isam.update(graph, initial_values)
+        self._update_isam(graph, initial_values, new_state_id)
         # Only read the newest keys: update() already re-solved past states, the full calculateEstimate() would only copy them out.
         self._state = gt.NavState(self.isam.calculateEstimatePose3(x_new), self.isam.calculateEstimateVector(v_new))
         if hasattr(self, "pim"):
@@ -166,6 +176,45 @@ class FactorGraph:
         pass
 
     ### -------------------------------------------------- INTERNAL COMPUTATION METHODS --------------------------------------------------
+    def _update_isam(self, graph, initial_values, state_id:int):
+        """isam.update() plus the conditioning debug (see PRINT_CONDITIONING), which also prints if the update fails."""
+        tracking = PRINT_CONDITIONING and state_id <= CONDITIONING_MAX_STATES
+        if tracking:
+            self._debug_graph.push_back(graph)
+            self._debug_values.insert(initial_values)
+        try:
+            self.isam.update(graph, initial_values)
+        except RuntimeError: # GTSAM's IndeterminantLinearSystemException reaches Python as a RuntimeError
+            if tracking:
+                self._print_conditioning(f"FAILED update at state {state_id}", 'error')
+            raise
+        if tracking:
+            self._debug_values = self.isam.calculateEstimate() # Next update linearizes around the posterior, like iSAM
+            if state_id % CONDITIONING_PERIOD == 0:
+                self._print_conditioning(f"state {state_id}", 'info')
+
+    def _print_conditioning(self, label:str, status:str):
+        """
+        Prints the condition number of the whitened Jacobian A of the full graph (Cholesky works on A^T A, so it sees kappa^2),
+        the variables making up the weakest and strongest directions, and the smallest/largest column norms (scaling).
+        """
+        keys = list(self._debug_values.keys())
+        ordering = gt.Ordering()
+        for key in keys:
+            ordering.push_back(key)
+        A, _ = self._debug_graph.linearize(self._debug_values).jacobian(ordering)
+        # Column labels, ex: x12[4] is the y position of state 12 (Pose3 tangent is [rot, pos])
+        columns = [f"{name}[{i}]" for name in (gt.Symbol(key).string() for key in keys) for i in range(KEY_DIMS[name[0]])]
+        _, s, vt = np.linalg.svd(A, full_matrices=False)
+        kappa = s[0] / s[-1] if s[-1] > 0 else np.inf
+        top = lambda v: ", ".join(f"{columns[i]}:{v[i]:+.2f}" for i in np.argsort(-np.abs(v))[:5])
+        norms = np.linalg.norm(A, axis=0)
+        print(f"Conditioning ({label}): A is {A.shape[0]}x{A.shape[1]}, kappa(A)={kappa:.2e}, kappa(A^T A)={kappa**2:.2e}\n"
+              f"  weakest direction   (sv={s[-1]:.2e}): {top(vt[-1])}\n"
+              f"  strongest direction (sv={s[0]:.2e}): {top(vt[0])}\n"
+              f"  column norms: min {norms.min():.2e} ({columns[norms.argmin()]}), max {norms.max():.2e} ({columns[norms.argmax()]})",
+              status, 'loc')
+
     def _insert_init_prior(self, state_key, graph, initial_values, prior_ypr:tuple[float, float, float], range_observations:list[RangeObservation])->gt.NavState:
         """
         Constrains the initial state of the graph with a rotation prior & sufficient range data to multilaterate the position.
@@ -193,8 +242,8 @@ class FactorGraph:
         initial_values.insert(v0, initial_velocity)
         # POSITION LOCK 
         self._add_ranging_data(state_key, graph, initial_values, range_observations)
-        # GETTING ESTIMATE AND UPDATING INTERNAL TRACKER 
-        self.isam.update(graph, initial_values)
+        # GETTING ESTIMATE AND UPDATING INTERNAL TRACKER
+        self._update_isam(graph, initial_values, state_key)
         post_pose = self.isam.calculateEstimatePose3(x0)
         if hasattr(self, "pim"):
             self._bias = self.isam.calculateEstimateConstantBias(gt.symbol('b', state_key))
