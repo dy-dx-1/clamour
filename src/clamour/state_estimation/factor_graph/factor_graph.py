@@ -7,7 +7,8 @@ from ...interfaces import Anchors, Pose
 from ...estimator_clock import NANOSECONDS_PER_SECOND
 from ...config import (ANCHOR_POS_UNCERTAINTY_M,
                        IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG,
-                       IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S)
+                       IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S,
+                       IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION)
 ANCHORS = Anchors()
 
 ### Defining noise models
@@ -70,8 +71,9 @@ class FactorGraph:
         if imu_accel_covar_density_mg2_s is not None and imu_gyro_covar_density_mdps2_s is not None:
             if imu_gyro_initial_bias_mdps is None or imu_gyro_initial_bias_std_mdps is None:
                 raise ValueError("An initial gyro bias and its std are required when the factor graph is initialized with an IMU")
-            self.imu_accel_covar_density = imu_accel_covar_density_mg2_s * np.eye(3) * MG_TO_M_PER_S2**2
-            self.imu_gyro_covar_density = imu_gyro_covar_density_mdps2_s * np.eye(3) * MDPS_TO_RAD_PER_S**2
+            # Inflation factors scale the std, so the covariances scale by their square
+            self.imu_accel_covar_density = imu_accel_covar_density_mg2_s * np.eye(3) * (IMU_ACCEL_NOISE_INFLATION * MG_TO_M_PER_S2)**2
+            self.imu_gyro_covar_density = imu_gyro_covar_density_mdps2_s * np.eye(3) * (IMU_GYRO_NOISE_INFLATION * MDPS_TO_RAD_PER_S)**2
             gyro_initial_bias = np.asarray(imu_gyro_initial_bias_mdps, dtype=float) * MDPS_TO_RAD_PER_S
             gyro_initial_bias_std = np.asarray(imu_gyro_initial_bias_std_mdps, dtype=float) * MDPS_TO_RAD_PER_S
             self.pim  = self._create_imu_pim_obj(initial_state_key, graph, initial_values, gyro_initial_bias, gyro_initial_bias_std) # PreintegratedCombinedMeasurements object, used for IMU pre-integration.

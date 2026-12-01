@@ -41,6 +41,11 @@ IMU_ACCEL_INITIAL_BIAS_STD_MG = np.array([0.5, 0.5, 0.5])
 # variances per second and require Allan-variance analysis for calibration.
 IMU_ACCEL_WALK_COV_MG2_PER_S = 0.032**2  # (mg^2)/s
 IMU_GYRO_WALK_COV_MDPS2_PER_S = 5.73**2  # (mdps^2)/s
+# Multipliers on the datasheet noise densities (std, so covariances scale by their square). Datasheet values are
+# ideal bench figures: they leave out vibration, sample-and-hold integration error, timestamp jitter and residual
+# calibration errors. TODO tune each one with NEES.
+IMU_ACCEL_NOISE_INFLATION = 5.0
+IMU_GYRO_NOISE_INFLATION = 5.0
 
 ### Output control 
 ## Terminal
@@ -114,3 +119,5 @@ if ESTIMATOR_TYPE == "FG":
     assert np.all(IMU_ACCEL_INITIAL_BIAS_STD_MG > 0)
 assert isinstance(IMU_ACCEL_WALK_COV_MG2_PER_S, float)
 assert isinstance(IMU_GYRO_WALK_COV_MDPS2_PER_S, float)
+assert isinstance(IMU_ACCEL_NOISE_INFLATION, float) and IMU_ACCEL_NOISE_INFLATION >= 1.0
+assert isinstance(IMU_GYRO_NOISE_INFLATION, float) and IMU_GYRO_NOISE_INFLATION >= 1.0
