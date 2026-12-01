@@ -50,20 +50,23 @@ A channel access method where time is divided into discrete slots. Each tag tran
 At runtime, each tag continuously executes **three main processes in parallel**: **Localization (Estimator)**, **TDMA**, and **Sound Playing**. The diagram below illustrates how these processes interact and exchange data.
 
 ```mermaid
-flowchart TD
+flowchart LR
     START(["start<br/>config.py"])
 
-    EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-    TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
+    subgraph PARALLEL [" "]
+        direction TB
+        EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
+        TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
+    end
 
     STATE[["state<br/>(pose)"]]
-
     SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
 
     START --> EST
     START --> TDMA
 
-    EST <-->|"topology + ranges /<br/>state feedback"| TDMA
+    TDMA -->|"topology + ranges"| EST
+    EST -->|"state / feedback"| TDMA
 
     EST --> STATE
     STATE --> SND
@@ -72,6 +75,7 @@ flowchart TD
     TDMA -. "loop" .-> TDMA
     SND -. "loop" .-> SND
 
+    style PARALLEL fill:none,stroke:none
     style SND stroke-dasharray: 4 4
 ```
 
