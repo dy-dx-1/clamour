@@ -53,24 +53,18 @@ At runtime, each tag continuously executes **three main processes in parallel**:
 flowchart TD
     START(["start<br/>config.py"])
 
-    subgraph ROW_MAIN [" "]
-        direction LR
-        EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-        TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
-    end
+    EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
+    TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
 
     STATE[["state<br/>(pose)"]]
 
-    subgraph AFTER_FLOW [" "]
-        direction TB
-        SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
-    end
+    SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
 
     START --> EST
     START --> TDMA
 
-    TDMA -->|"topology + ranges"| EST
-    EST -->|"state / feedback"| TDMA
+    EST <-->|"topology + ranges /<br/>state feedback"| TDMA
+
     EST --> STATE
     STATE --> SND
 
@@ -78,8 +72,6 @@ flowchart TD
     TDMA -. "loop" .-> TDMA
     SND -. "loop" .-> SND
 
-    style ROW_MAIN fill:none,stroke:none
-    style AFTER_FLOW fill:none,stroke:none,stroke-dasharray: 4 4
     style SND stroke-dasharray: 4 4
 ```
 
