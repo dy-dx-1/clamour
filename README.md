@@ -50,40 +50,28 @@ A channel access method where time is divided into discrete slots. Each tag tran
 At runtime, each tag continuously executes **three main processes in parallel**: **Localization (Estimator)**, **TDMA**, and **Sound Playing**. The diagram below illustrates how these processes interact and exchange data.
 
 ```mermaid
-flowchart LR
-    subgraph COL_LEFT [" "]
-        direction TB
-        START(["start<br/>config.py"])
-        EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-        STATE[["state<br/>(pose)"]]
-        SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
+flowchart TB
+    START(["start<br/>config.py"])
 
-        START --> EST
-        EST --> STATE
-        STATE --> SND
-    end
-
-    subgraph COL_RIGHT [" "]
-        direction TB
-        SPACER_TOP[" "]
+    subgraph MID [" "]
+        direction LR
         TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
-        SPACER_BOT[" "]
+        EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
 
-        SPACER_TOP ~~~ TDMA ~~~ SPACER_BOT
+        TDMA -->|"topology + ranges"| EST
+        EST -->|"state / feedback"| TDMA
     end
 
-    START --> TDMA
-    TDMA -->|"topology + ranges"| EST
-    EST -->|"state / feedback"| TDMA
+    SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
+
+    START --> MID
+    MID -->|"state (pose)"| SND
 
     EST -. "loop" .-> EST
     TDMA -. "loop" .-> TDMA
     SND -. "loop" .-> SND
 
-    style COL_LEFT fill:none,stroke:none
-    style COL_RIGHT fill:none,stroke:none
-    style SPACER_TOP fill:none,stroke:none,color:transparent
-    style SPACER_BOT fill:none,stroke:none,color:transparent
+    style MID fill:none,stroke:none
     style SND stroke-dasharray: 4 4
 ```
 
