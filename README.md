@@ -52,26 +52,22 @@ At runtime, each tag continuously executes **three main processes in parallel**:
 ```mermaid
 flowchart TB
     START(["start<br/>config.py"])
-
-    subgraph MID [" "]
-        direction LR
-        TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
-        EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
-
-        TDMA -->|"topology + ranges"| EST
-        EST -->|"state / feedback"| TDMA
-    end
-
+    TDMA["<b>TDMA</b><br/>TDMA cycle; take ranges<br/>&amp; update topology in Task"]
+    EST["<b>State Estimation (EKF / FG)</b><br/>Fuse ranges, clock/delay, topology &amp; other<br/>sensor data (pedometer/IMU) if available"]
     SND["<b>Sound (secondary)</b><br/>Play sound according to<br/>position / state"]
 
-    START --> MID
-    MID -->|"state (pose)"| SND
+    START --> TDMA
+    START --> EST
+    START --> SND
+
+    TDMA -->|"topology + ranges"| EST
+    EST -->|"state / feedback"| TDMA
+    EST -->|"state (pose)"| SND
 
     EST -. "loop" .-> EST
     TDMA -. "loop" .-> TDMA
     SND -. "loop" .-> SND
 
-    style MID fill:none,stroke:none
     style SND stroke-dasharray: 4 4
 ```
 
