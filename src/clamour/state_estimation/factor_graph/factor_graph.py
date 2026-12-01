@@ -29,7 +29,7 @@ IMU_ACCEL_INITIAL_BIAS = IMU_ACCEL_INITIAL_BIAS_MG  * MG_TO_M_PER_S2
 IMU_ACCEL_WALK_COV = IMU_ACCEL_WALK_COV_MG2_PER_S * MG_TO_M_PER_S2**2
 IMU_GYRO_WALK_COV = IMU_GYRO_WALK_COV_MDPS2_PER_S * MDPS_TO_RAD_PER_S**2
 IMU_ACCEL_INITIAL_BIAS_STD = IMU_ACCEL_INITIAL_BIAS_STD_MG * MG_TO_M_PER_S2
-IMU_INTEGRATION_COVAR = (1e-7)**2 * np.eye(3) # Represents uncertainty due to the discrete numerical integration method. Low importance & hardware independent.
+IMU_INTEGRATION_COVAR = (1e-4)**2 * np.eye(3) # m^2. Uncertainty from the discrete numerical integration method, hardware independent. Same value as the GTSAM examples (1e-8 m^2).
 
 
 class FactorGraph: 
