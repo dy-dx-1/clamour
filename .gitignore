@@ -7,3 +7,4 @@ VENV/
 venv
 clamour_workspace.code-workspace
 sim/trajectories.png
+sim/sim_logs/
