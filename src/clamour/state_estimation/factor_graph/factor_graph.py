@@ -18,8 +18,8 @@ ANCHOR_POS_NOISE = gt.noiseModel.Diagonal.Sigmas([ANCHOR_POS_UNCERTAINTY_M] * 3)
 RANGING_NOISE = gt.noiseModel.Isotropic.Sigma(1, 0.15)  # m
 INITIAL_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.01)  # m/s; stationary bootstrap
 CONSTANT_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.5)  # m/s; deliberately loose
-# Initial pose prior: 2deg on each body-frame rotation axis (LSM6 attitude err is 1.5), position left free (set by the ranges)
-INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 3 + [1e2] * 3)
+# Initial pose prior: 2deg on each body-frame rotation axis (LSM6 attitude err is 1.5), position left free in the expected ~~area of anchors (set by the ranges)
+INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 3 + [50] * 3)
 # Constant-velocity odometry: rotation (rad) then translation (m). Very loose, except on z where less movement is expected.
 CONSTANT_VEL_ODOMETRY_NOISE = gt.noiseModel.Diagonal.Sigmas([0.05, 0.05, 0.05, 0.5, 0.5, 0.2])
 
@@ -34,7 +34,7 @@ IMU_INTEGRATION_COVAR = (1e-4)**2 * np.eye(3) # m^2. Uncertainty from the discre
 
 ### Conditioning debug: keeps a copy of the full graph and prints the condition number of its whitened Jacobian A.
 # Dense SVD, so cost grows ~states^3: only active for the first CONDITIONING_MAX_STATES states. Always prints if an update fails.
-PRINT_CONDITIONING = True
+PRINT_CONDITIONING = False
 CONDITIONING_MAX_STATES = 150
 CONDITIONING_PERIOD = 10   # Print every N states
 KEY_DIMS = {'x': 6, 'v': 3, 'b': 6, 'a': 3, 't': 3}  # Tangent dimension per variable type (x = [rot, pos])
@@ -64,11 +64,7 @@ class FactorGraph:
         ## Graph trackers 
         self._state_counter = -1   # How many state nodes have been added to the graph
         self.seen_anchors = set()  # Anchors we have previously seen; to avoid re-adding prior factors
-        # QR is slower than the default Cholesky but tolerates the badly scaled information matrix
-        # (tight IMU/bias constraints vs loose ranges/velocity) that can make Cholesky report an indeterminate system.
-        isam_params = gt.ISAM2Params()
-        isam_params.setFactorization("QR")
-        self.isam = gt.ISAM2(isam_params)
+        self.isam = gt.ISAM2()
         # Conditioning debug copies of everything given to iSAM (see PRINT_CONDITIONING)
         self._debug_graph = gt.NonlinearFactorGraph()
         self._debug_values = gt.Values()
