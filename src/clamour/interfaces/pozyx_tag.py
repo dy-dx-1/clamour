@@ -236,7 +236,7 @@ class PozyxTag(Tag):
         else: 
             return None 
 
-    def ranging(self, target_id) -> tuple[float | None, Pose | None]:
+    def compute_range(self, target_id) -> tuple[float | None, Pose | None]:
         range_measure = DeviceRange() 
         try: 
             status = self._pozyx_serial.doRanging(target_id, range_measure)

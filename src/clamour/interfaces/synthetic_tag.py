@@ -91,6 +91,6 @@ class SyntheticTag(Tag):
     def orientation(self) -> list:
         return self.pose.angles 
 
-    def ranging(self, target_id:int) -> tuple[float|None, Pose|None]:
+    def compute_range(self, target_id:int) -> tuple[float|None, Pose|None]:
         dist_vect = np.array(FAKE_POS) - np.array(ANCHORS_DICT[target_id])
         return float(np.linalg.norm(dist_vect)), None

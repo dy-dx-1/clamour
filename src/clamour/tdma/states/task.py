@@ -83,7 +83,7 @@ class Task(TDMAState):
         shuffle(targets)
         for target_id in targets:
             range_start_ns = self.estimator_clock.now_ns()
-            z, target_pose = self.tag.ranging(target_id)
+            z, target_pose = self.tag.compute_range(target_id)
             range_end_ns = self.estimator_clock.now_ns()
             if z:  # Successful measurement, fetch position and add.
                 # These UWB exchanges are applied at once into the new estimated state -> don't need to be as precise as IMU clock

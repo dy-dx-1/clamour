@@ -319,7 +319,7 @@ class BitcrazeTag(Tag):
             TICK_DELTA_MASK = (1 << 40) - 1
             return (t2-t1) & TICK_DELTA_MASK
 
-        distance, target_coords = None, None
+        distance, target_pose = None, None
         twr_seq = self.TWR_seq # for this entire ranging transaction
          
         ## Ranging exchanges with both the tag and anchors are based on Bitcraze's TWR transactions
@@ -346,11 +346,5 @@ class BitcrazeTag(Tag):
                 distance = None 
             # We got the distance, if it's a tag, also extract it's position and covariance from the response 
             if not self.is_anchor(target_id) and len(report) == REPORT_HEADER_SIZE + REPORT_TIMESTAMP_SIZE + REPORT_NEIGHBOR_INFO.size:
-                target_coords = self.extract_report_neighbor_info(report) # if neighbor doesn't give position AND covar, this is None 
-        return distance, target_coords
-
-    def ranging(self, target_id:int) -> tuple[float | None, Pose | None]:
-        # TODO add to docstring, returns range and target Pose if it is a tag.
-        # NOTE leaving as separate function in case want to avg/median measurements here 
-        distance, target_pos = self.compute_range(target_id) 
-        return distance, target_pos
+                target_pose = self.extract_report_neighbor_info(report) # if neighbor doesn't give position AND covar, this is None 
+        return distance, target_pose

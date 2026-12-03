@@ -146,7 +146,7 @@ class SimulationTag(Tag):
     def orientation(self) -> list:
         return self.pose.angles
 
-    def ranging(self, target_id: int) -> tuple[float | None, Pose | None]:
+    def compute_range(self, target_id: int) -> tuple[float | None, Pose | None]:
         start = time.perf_counter()
         distance_m, report = self.world.range(self._id, target_id)
         _sleep_until(start + (TWR_SUCCESS_DURATION if distance_m is not None else TWR_FAILURE_DURATION))
