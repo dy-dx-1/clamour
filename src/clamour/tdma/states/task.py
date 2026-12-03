@@ -1,4 +1,5 @@
 from multiprocessing.synchronize import Lock
+from random import shuffle
 from time import perf_counter, sleep 
 from typing import TYPE_CHECKING
 
@@ -76,7 +77,11 @@ class Task(TDMAState):
         Sends the collected info to the state estimator for positioning. 
         """
         range_observations = []
-        for target_id in self.select_ranging_targets():
+        # Random order: the estimator keeps only ranges close to a state boundary, so a fixed
+        # order would keep the same few anchors for as long as the TDMA phase drifts past it.
+        targets = list(self.select_ranging_targets())
+        shuffle(targets)
+        for target_id in targets:
             range_start_ns = self.estimator_clock.now_ns()
             z, target_pose = self.tag.ranging(target_id)
             range_end_ns = self.estimator_clock.now_ns()
