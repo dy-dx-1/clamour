@@ -25,7 +25,7 @@ ANCHORS = {}
 # Every spec has:     motion, z (fixed height, m), speed (nominal cruise speed, m/s)
 # motion="waypoints": waypoints: [(x, y), ...]. Starts at the first waypoint and stops at the last one.
 # motion="random":    start: (x, y), n_waypoints: number of random waypoints after start. Stops at the last one.
-TAGS = {11: {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]}} 
+TAGS = {11: {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (2.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]}} 
 #TAGS = {
 #    11: {'motion': 'waypoints', 'z': 0.4, 'speed': 0.5, 'waypoints': [(1.0, 1.0), (5.0, 1.5), (5.0, 5.0), (2.0, 5.0)]},
 #    12: {'motion': 'random', 'z': 0.4, 'speed': 0.5, 'start': (3.0, 3.0), 'n_waypoints': 8},
