@@ -114,11 +114,13 @@ class CustomEKF(ExtendedKalmanFilter):
     ### -------------------------------------------------- EXTERNAL METHODS USED BY estimator.py --------------------------------------------------
 
     def advance_to(self, state_boundary_ns:int, imu_start_sample:TimedIMUSample | None,
-                   imu_data:list[TimedIMUSample], range_observations:list[RangeObservation]):
+                   imu_data:list[TimedIMUSample], range_observations:list[RangeObservation],
+                   previous_range_observations:list[RangeObservation] = ()):
         """
         Predicts the next state with the constant-velocity model and corrects it with the interval's ranges.
         Same signature as FactorGraph.advance_to; called every STATE_INTERVAL seconds by estimator.py.
         Ranges are attached to the interval's endpoint state. The EKF is not IMU compatible.
+        ``previous_range_observations`` is ignored: a filter cannot update an already-published state.
         """
         if imu_start_sample is not None or imu_data:
             raise ValueError("CustomEKF does not support IMU samples; use the factor graph estimator")

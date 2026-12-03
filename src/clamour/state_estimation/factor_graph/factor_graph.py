@@ -103,11 +103,15 @@ class FactorGraph:
     ### -------------------------------------------------- EXTERNAL METHODS USED BY estimator.py --------------------------------------------------
     
     def advance_to(self, state_boundary_ns:int, imu_start_sample:TimedIMUSample | None,
-                   imu_data:list[TimedIMUSample], range_observations:list[RangeObservation]):
+                   imu_data:list[TimedIMUSample], range_observations:list[RangeObservation],
+                   previous_range_observations:list[RangeObservation] = ()):
         """
-        Creates a new state in the FG, linked to the previous by a motion factor and supported by external measurements if available. 
-        Optimizes the graph and internal data with the posterior. 
-        This function should be called every STATE_INTERVAL seconds by estimator.py 
+        Creates a new state in the FG, linked to the previous by a motion factor and supported by external measurements if available.
+        Optimizes the graph and internal data with the posterior.
+        This function should be called every STATE_INTERVAL seconds by estimator.py
+
+        ``range_observations`` are attached to the new state, ``previous_range_observations``
+        (acquired just after the previous boundary) to the previous one.
 
         ``imu_start_sample`` is held from the prior state boundary until the
         first item in ``imu_data``.  It is ``None`` only before IMU bootstrap
@@ -144,7 +148,8 @@ class FactorGraph:
                 imu_data,
             )
 
-        ## External measurements 
+        ## External measurements
+        self._add_ranging_data(new_state_id - 1, graph, initial_values, previous_range_observations)
         self._add_ranging_data(new_state_id, graph, initial_values, range_observations)
 
         ## Updating graph and internal data with the posterior

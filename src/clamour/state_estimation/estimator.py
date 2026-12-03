@@ -33,6 +33,13 @@ STATE_INTERVAL_NS = round(STATE_INTERVAL * NS_PER_S)
 # Tolerance covers one failed TWR exchange (2 × 15 ms DW listen timeouts) plus margin for queue transit.
 RANGE_LATENESS_NS = 35 * 1_000_000
 assert RANGE_LATENESS_NS < STATE_INTERVAL_NS
+# Anchor ranges are attached to the nearest state (current or previous) only if acquired within
+# RANGE_GROUP_LIMIT of it; others are discarded. Motion during that offset biases the range by
+# at most RANGE_MAX_SPEED * offset, so the limit is the max tolerated bias over the max expected speed.
+# No range is discarded while STATE_INTERVAL <= 2 * RANGE_GROUP_LIMIT.
+RANGE_MAX_SPEED_M_S = 6.0          # Fast hand motion; typical is 1-3 m/s
+RANGE_MAX_TIMING_ERROR_M = 0.15    # ~1 ranging sigma
+RANGE_GROUP_LIMIT_NS = round(RANGE_MAX_TIMING_ERROR_M / RANGE_MAX_SPEED_M_S * NS_PER_S)  # 25 ms
 # The IMU -> EstimatorClock mapping must be refreshed periodically to correct drift.
 # 5s was the value decided after testing. It's a cheap check and tracks temp changes due to startup easily. 
 # Could even be longer, as the error is very small, but it really doesn't cost much to do it every 5s. 
@@ -409,10 +416,15 @@ class StateEstimator:
         event times belong to a future state interval.
         """
         # Parse messages. Ranges are split into the current interval, future intervals, and late drops.
+        # Interval anchor ranges then go to the nearest of the previous/current state (see RANGE_GROUP_LIMIT_NS).
         interval_ranges = []
+        previous_state_ranges = []
         future_range_messages = []
         interval_range_message = None  # Last message with a range in this interval, used for CSV
         step_messages = []
+
+        # instrumentation range assignment
+        total_count = 0
         for message in batch.messages:
             if message.update_type in (UpdateType.TOPOLOGY, UpdateType.RANGING):
                 self.last_known_neighbors = message.topology
@@ -424,8 +436,23 @@ class StateEstimator:
                         print(f"WARNING: Dropping late range to {observation.target_id} acquired at {observation.event_time_ns} ns; "
                               f"current interval starts at {batch.start_time_ns} ns.", 'error', 'loc')
                     elif observation.event_time_ns <= batch.boundary_time_ns:
-                        interval_ranges.append(observation)
+                        # instrumentation range assignment
+                        total_count+=1
+                        ##
                         interval_range_message = message
+                        if not observation.is_anchor:
+                            # Tag ranges are scarce (only used with < 3 anchors) and the neighbor pose
+                            # uncertainty dominates their timing error: keep them all on the current state.
+                            interval_ranges.append(observation)
+                            continue
+                        to_current_ns = batch.boundary_time_ns - observation.event_time_ns
+                        to_previous_ns = observation.event_time_ns - batch.start_time_ns
+                        if min(to_current_ns, to_previous_ns) > RANGE_GROUP_LIMIT_NS:
+                            continue  # Too far from both states
+                        if to_current_ns <= to_previous_ns:
+                            interval_ranges.append(observation)
+                        else:
+                            previous_state_ranges.append(observation)
                     else:
                         future_observations.append(observation)
                 if future_observations:
@@ -434,14 +461,18 @@ class StateEstimator:
                     future_range_messages.append(message)
             elif message.update_type == UpdateType.PEDOMETER:
                 step_messages.append(message)
-        range_observations = self._coalesce_ranges(interval_ranges)
+        # instrumentation range assignment (counted before coalescing)
+        current_count = len(interval_ranges)
+        past_count = len(previous_state_ranges)
+        print(f"Saw {total_count} ro's, {current_count} were current, {past_count} were for previous, {total_count-current_count-past_count} were discarded", 'info', 'loc')
 
-        # Create the new state and integrate the info from the sensor batch. 
+        # Create the new state and integrate the info from the sensor batch.
         self.estimator.advance_to(
             batch.boundary_time_ns,
             batch.imu_start_sample,
             batch.imu_samples,
-            range_observations,
+            self._coalesce_ranges(interval_ranges),
+            self._coalesce_ranges(previous_state_ranges),
         )
             
         """ 
