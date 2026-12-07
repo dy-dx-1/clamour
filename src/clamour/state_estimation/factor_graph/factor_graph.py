@@ -8,7 +8,8 @@ from ...estimator_clock import NANOSECONDS_PER_SECOND
 from ...config import (ANCHOR_POS_UNCERTAINTY_M,
                        IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG,
                        IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S,
-                       IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION, INITIAL_YAW_STD_DEG)
+                       IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION, INITIAL_YAW_STD_DEG,
+                       FG_SMOOTHER_LAG_S)
 ANCHORS = Anchors()
 
 ### Defining noise models
@@ -62,11 +63,16 @@ class FactorGraph:
             - IMU samples, covariance densities, the gyro bias and the attitude prior are converted from mg/mdps/deg-based units at the graph boundary.
         """
         self.last_state_time_ns = initial_state_time_ns
-        
-        ## Graph trackers 
+        self._initial_state_time_ns = initial_state_time_ns  # Origin of the smoother's key timestamps
+
+        ## Graph trackers
         self._state_counter = -1   # How many state nodes have been added to the graph
         self.seen_anchors = set()  # Anchors we have previously seen; to avoid re-adding prior factors
-        self.isam = gt.ISAM2()
+        # iSAM2 inside a sliding window: keys older than the lag are marginalized into a linear prior on the window.
+        # Per-key calculateEstimate*/marginalCovariance are read directly from the smoother, so no step copies the whole window.
+        isam_params = gt.ISAM2Params()
+        isam_params.findUnusedFactorSlots = True  # Reuse slots freed by marginalization, or the factor array keeps growing
+        self.smoother = gt.IncrementalFixedLagSmoother(FG_SMOOTHER_LAG_S, isam_params)
         # Conditioning debug copies of everything given to iSAM (see PRINT_CONDITIONING)
         self._debug_graph = gt.NonlinearFactorGraph()
         self._debug_values = gt.Values()
@@ -156,14 +162,14 @@ class FactorGraph:
 
         ## Updating graph and internal data with the posterior
         self._update_isam(graph, initial_values, new_state_id)
-        # Only read the newest keys: update() already re-solved past states, the full calculateEstimate() would only copy them out.
-        self._state = gt.NavState(self.isam.calculateEstimatePose3(x_new), self.isam.calculateEstimateVector(v_new))
+        # Only read the newest keys for efficiency 
+        self._state = gt.NavState(self.smoother.calculateEstimatePose3(x_new), self.smoother.calculateEstimateVector(v_new))
         if hasattr(self, "pim"):
             # Kept on both motion paths so the next link always starts from the latest bias posterior.
-            self._bias = self.isam.calculateEstimateConstantBias(gt.symbol('b', new_state_id))
+            self._bias = self.smoother.calculateEstimateConstantBias(gt.symbol('b', new_state_id))
             self.pim.resetIntegrationAndSetBias(self._bias)
         # Updating covariance (m^2)
-        covariance = self.isam.marginalCovariance(x_new)
+        covariance = self.smoother.marginalCovariance(x_new)
         self.covars = (
             covariance[3, 3],
             covariance[4, 4],
@@ -180,19 +186,32 @@ class FactorGraph:
 
     ### -------------------------------------------------- INTERNAL COMPUTATION METHODS --------------------------------------------------
     def _update_isam(self, graph, initial_values, state_id:int):
-        """isam.update() plus the conditioning debug (see PRINT_CONDITIONING), which also prints if the update fails."""
-        tracking = PRINT_CONDITIONING and state_id <= CONDITIONING_MAX_STATES
+        """
+        Solver update plus the conditioning debug (see PRINT_CONDITIONING), which also prints if the update fails.
+        Every new key is stamped with the current state time (self.last_state_time_ns) so the smoother knows when to
+        marginalize it. Anchors are re-stamped on every update: they are shared by all states and their factors/values are added
+        only once (see seen_anchors), so they must never leave the window. Re-stamping only updates the smoother's key->time
+        bookkeeping, it adds no factor or value.
+        """
+        elapsed_s = (self.last_state_time_ns - self._initial_state_time_ns) / NANOSECONDS_PER_SECOND
+        # The debug copy holds the full graph, so it only matches the solver while nothing has been marginalized
+        tracking = PRINT_CONDITIONING and state_id <= CONDITIONING_MAX_STATES and elapsed_s < FG_SMOOTHER_LAG_S
         if tracking:
             self._debug_graph.push_back(graph)
             self._debug_values.insert(initial_values)
+        timestamps = gt.FixedLagSmootherKeyTimestampMap()
+        for key in initial_values.keys():
+            timestamps.insert((key, elapsed_s))
+        for anchor_id in self.seen_anchors:
+            timestamps.insert((gt.symbol('a', anchor_id), elapsed_s))
         try:
-            self.isam.update(graph, initial_values)
-        except RuntimeError: # GTSAM's IndeterminantLinearSystemException reaches Python as a RuntimeError
+            self.smoother.update(graph, initial_values, timestamps)
+        except RuntimeError: # Catching errors if debug conditionning 
             if tracking:
                 self._print_conditioning(f"FAILED update at state {state_id}", 'error')
             raise
         if tracking:
-            self._debug_values = self.isam.calculateEstimate() # Next update linearizes around the posterior, like iSAM
+            self._debug_values = self.smoother.calculateEstimate() # Next update linearizes around the posterior, like iSAM
             if state_id % CONDITIONING_PERIOD == 0:
                 self._print_conditioning(f"state {state_id}", 'info')
 
@@ -247,10 +266,10 @@ class FactorGraph:
         self._add_ranging_data(state_key, graph, initial_values, range_observations)
         # GETTING ESTIMATE AND UPDATING INTERNAL TRACKER
         self._update_isam(graph, initial_values, state_key)
-        post_pose = self.isam.calculateEstimatePose3(x0)
+        post_pose = self.smoother.calculateEstimatePose3(x0)
         if hasattr(self, "pim"):
-            self._bias = self.isam.calculateEstimateConstantBias(gt.symbol('b', state_key))
-        covariance = self.isam.marginalCovariance(x0)
+            self._bias = self.smoother.calculateEstimateConstantBias(gt.symbol('b', state_key))
+        covariance = self.smoother.marginalCovariance(x0)
         self.covars = (
             covariance[3, 3],
             covariance[4, 4],

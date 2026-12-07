@@ -15,7 +15,7 @@ import numpy as np
 # NOTE: CustomEKF and FactorGraph are imported in _initialize_estimator so the EKF can run without gtsam installed
 from ..estimator_clock import EstimatorClock, SensorClockMapper
 from ..custom_terminal import print 
-from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG
+from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S
 from ..interfaces import IMU, Tag, Pose
 from ..sensor_events import RangeObservation, TimedIMUSample
 from ..contextManagedQueue import ContextManagedQueue
@@ -24,11 +24,12 @@ from ..messages.soundMessage import SoundMessage
 from ..messages.types import UpdateType
 from ..rooms import Floorplan
 
-# This is deliberately local while the fusion configuration is being introduced.  It
-# is the cadence of *states*, not necessarily the IMU sample, range, or output rate.
+# State creation cadence (always create a state every STATE_INTERVAL, with whatever we have)
 NS_PER_S = 1_000_000_000
 STATE_INTERVAL = 0.1  # seconds
 STATE_INTERVAL_NS = round(STATE_INTERVAL * NS_PER_S)
+# Each new state links to the previous one (motion factor, late ranges), which must still be in the FG window.
+assert FG_SMOOTHER_LAG_S >= 2 * STATE_INTERVAL
 # Ranges are sent in batches, so the oldest range of a batch reaches the queue late.
 # Tolerance covers one failed TWR exchange (2 × 15 ms DW listen timeouts) plus margin for queue transit.
 RANGE_LATENESS_NS = 35 * 1_000_000
@@ -36,7 +37,7 @@ assert RANGE_LATENESS_NS < STATE_INTERVAL_NS
 # Anchor ranges are attached to the nearest state (current or previous) only if acquired within
 # RANGE_GROUP_LIMIT of it; others are discarded. Motion during that offset biases the range by
 # at most RANGE_MAX_SPEED * offset, so the limit is the max tolerated bias over the max expected speed.
-# No range is discarded while STATE_INTERVAL <= 2 * RANGE_GROUP_LIMIT.
+# No range is discarded if STATE_INTERVAL <= 2 * RANGE_GROUP_LIMIT.
 RANGE_MAX_SPEED_M_S = 6.0          # Fast hand motion; typical is 1-3 m/s
 RANGE_MAX_TIMING_ERROR_M = 0.15    # ~1 ranging sigma
 RANGE_GROUP_LIMIT_NS = round(RANGE_MAX_TIMING_ERROR_M / RANGE_MAX_SPEED_M_S * NS_PER_S)  # 25 ms

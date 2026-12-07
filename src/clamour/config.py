@@ -1,8 +1,7 @@
 import numpy as np 
 """
 Defines all configuration parameters for Clamour and validates they can be used by the application. 
-- Tag type and ID 
-- DW1000/UWB settings if applicable 
+- Tag type, ID and UWB settings if applicable
 - IMU selection
 - Terminal output control 
 - Saving output to CSV
@@ -22,6 +21,9 @@ ESTIMATOR_TYPE = "FG"     # EKF or FG (Factor Graph)
 # Yaw has no absolute reference (no magnetometer): tags must start roughly facing the anchor frame's +X.
 # FG initial yaw prior is 0 +/- this std; the graph corrects the residual heading error once the tag moves.
 INITIAL_YAW_STD_DEG = 30.0
+# FG sliding window, in seconds: states older than this are marginalized into a prior on the window.
+# A run shorter than the lag behaves exactly as the full graph: if a test needs the full graph, set a lag longer than the run.
+FG_SMOOTHER_LAG_S = 60 * 60.0
 
 ### IMU control - Set IMU_TYPE to None for constant velocity model 
 IMU_TYPE = "LSM6DSV320X" 
