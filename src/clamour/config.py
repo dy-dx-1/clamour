@@ -18,7 +18,10 @@ SMART_TX_POWER = True      # Enable or disable smart TX power - Only works for 6
 TX_POWER_CONFIG = None     # Overwrites default TX power setting if different from None. MUST be a list[int] where each element is a byte value of the 0x1E register in LSB order (ex: [0x67, 0x67, 0x67, 0x67]) 
 
 ### State estimation control 
-ESTIMATOR_TYPE = "FG"     # EKF or FG (Factor Graph) 
+ESTIMATOR_TYPE = "FG"     # EKF or FG (Factor Graph)
+# Yaw has no absolute reference (no magnetometer): tags must start roughly facing the anchor frame's +X.
+# FG initial yaw prior is 0 +/- this std; the graph corrects the residual heading error once the tag moves.
+INITIAL_YAW_STD_DEG = 30.0
 
 ### IMU control - Set IMU_TYPE to None for constant velocity model 
 IMU_TYPE = "LSM6DSV320X" 
@@ -97,6 +100,7 @@ if TX_POWER_CONFIG: # If specified, TX POWER CONFIG must be list in LSB order of
 # Estimator, only supporting EKF or Factor Graphs 
 assert ESTIMATOR_TYPE in ("EKF", "FG") # these match the types accepted and expected by the class StateEstimator
 assert not (ESTIMATOR_TYPE == "EKF" and IMU_TYPE is not None) # the legacy EKF is constant-velocity only; set IMU_TYPE = None
+assert INITIAL_YAW_STD_DEG > 0
 
 # IMU parameter types and shapes
 # all dtypes must be floats to work well with GTSAM 

@@ -15,7 +15,7 @@ from scipy.interpolate import CubicSpline
 
 from maps import BaseMap, RESOLUTION
 
-# WARNING: clamour's FG assumes every tag starts facing the anchor frame's +x (yaw prior 0 +/- 2 deg, see sim_design.md)
+# WARNING: clamour's FG assumes every tag starts roughly facing the anchor frame's +x (yaw prior 0 +/- INITIAL_YAW_STD_DEG)
 START_HEADING = 0.0               # rad, initial heading of random paths
 MAX_TURN_RAD = np.deg2rad(120)    # Random paths: max direction change at a waypoint, avoids near-reversals that loop tightly
 RANDOM_WAYPOINT_ATTEMPTS = 100    # Random paths: candidates drawn per waypoint before restarting the path

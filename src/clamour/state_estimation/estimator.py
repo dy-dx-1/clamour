@@ -15,7 +15,7 @@ import numpy as np
 # NOTE: CustomEKF and FactorGraph are imported in _initialize_estimator so the EKF can run without gtsam installed
 from ..estimator_clock import EstimatorClock, SensorClockMapper
 from ..custom_terminal import print 
-from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT
+from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG
 from ..interfaces import IMU, Tag, Pose
 from ..sensor_events import RangeObservation, TimedIMUSample
 from ..contextManagedQueue import ContextManagedQueue
@@ -145,7 +145,8 @@ class StateEstimator:
         Required to initialize the estimator with a fully constrained position in the global reference frame.
         Returns the EstimatorClock time (ns) of the first estimator state.
         """
-        print("Estimator initialization started. Keep the tag **stationary** until full initialization completes.", 'info', 'loc')
+        print(f"Estimator initialization started. Keep the tag **stationary** and facing **+X** (within ~{INITIAL_YAW_STD_DEG:.0f} deg) "
+              "until full initialization completes.", 'info', 'loc')
         # (yaw, pitch, roll) in degrees, IMU convention, or None without an IMU.
         # The EKF ignores it: it has no pitch/roll states and its yaw is 0 by definition.
         # Initial gyro bias in mdps, or None without an IMU. Only used by the FG.
@@ -166,7 +167,6 @@ class StateEstimator:
             if len(anchor_ros) < 4:  # Need a fully constrained measurement for initialization
                 continue
 
-            # The global frame starts at the initial heading, so the initial yaw is 0 by definition.
             # Anchoring first graph state to when we first get sufficient ranges
             first_state_time_ns = self.estimator_clock.now_ns()
             if self.estimator_type == 'EKF':
@@ -179,7 +179,7 @@ class StateEstimator:
                     accel_covar_density, gyro_covar_density = self.imu.accel_covar_density_mg, self.imu.gyro_covar_density_mg
                 else:
                     accel_covar_density = gyro_covar_density = None
-                # Yaw is 0 (global frame starts at the initial heading)
+                # Yaw prior 0 (tag starts roughly facing +X); pitch/roll from the IMU's gravity-referenced attitude
                 prior_ypr = (0.0, *initial_attitude[1:]) if initial_attitude is not None else (0.0, 0.0, 0.0)
                 self.estimator = FactorGraph(anchor_ros, prior_ypr, first_state_time_ns, accel_covar_density, gyro_covar_density,
                                              initial_gyro_bias_mdps, initial_gyro_bias_std_mdps)

@@ -8,7 +8,7 @@ from ...estimator_clock import NANOSECONDS_PER_SECOND
 from ...config import (ANCHOR_POS_UNCERTAINTY_M,
                        IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG,
                        IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S,
-                       IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION)
+                       IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION, INITIAL_YAW_STD_DEG)
 ANCHORS = Anchors()
 
 ### Defining noise models
@@ -18,8 +18,10 @@ ANCHOR_POS_NOISE = gt.noiseModel.Diagonal.Sigmas([ANCHOR_POS_UNCERTAINTY_M] * 3)
 RANGING_NOISE = gt.noiseModel.Isotropic.Sigma(1, 0.15)  # m
 INITIAL_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.01)  # m/s; stationary bootstrap
 CONSTANT_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.5)  # m/s; deliberately loose
-# Initial pose prior: 2deg on each body-frame rotation axis (LSM6 attitude err is 1.5), position left free in the expected ~~area of anchors (set by the ranges)
-INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 3 + [50] * 3)
+# Initial pose prior, body-frame rotation (x, y, z) then position. Pitch/roll: 2deg (from gravity, LSM6 attitude err is 1.5).
+# Yaw (z, ~world z while level): no absolute reference, tags start roughly facing +X; the loose std lets ranges + IMU motion correct it.
+# Position left free in the expected ~~area of anchors (set by the ranges).
+INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 2 + [np.deg2rad(INITIAL_YAW_STD_DEG)] + [50] * 3)
 # Constant-velocity odometry: rotation (rad) then translation (m). Very loose, except on z where less movement is expected.
 CONSTANT_VEL_ODOMETRY_NOISE = gt.noiseModel.Diagonal.Sigmas([0.05, 0.05, 0.05, 0.5, 0.5, 0.2])
 

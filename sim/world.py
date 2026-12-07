@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from clamour.config import INITIAL_YAW_STD_DEG
 from maps import BaseMap
 from trajectory import TrajectoryState, build_trajectory
 
@@ -25,7 +26,7 @@ PATH_STREAM = 0
 RANGE_NOISE_STREAM = 1
 IMU_STREAM = 2
 MIN_ANCHORS_FOR_INIT = 4  # Clamour's estimator only initializes from a batch of >= 4 anchor ranges
-MAX_START_HEADING_RAD = np.deg2rad(2)  # Clamour's FG assumes tags start facing +x, with a 2 deg prior (see sim_design.md)
+MAX_START_HEADING_RAD = np.deg2rad(INITIAL_YAW_STD_DEG)  # Clamour's FG assumes tags start roughly facing +x (yaw prior 0 +/- this)
 GRAVITY = 9.80665         # m/s^2
 MG = GRAVITY / 1000       # m/s^2 per mg
 
@@ -90,7 +91,7 @@ class World:
             start_heading = self.trajectories[tag_id].state(0.0).heading
             if abs(start_heading) > MAX_START_HEADING_RAD:
                 print(f"WARNING: tag {tag_id} starts with heading {np.rad2deg(start_heading):.1f} deg. Clamour assumes "
-                      f"tags start facing +x (yaw prior 0 +/- 2 deg), so its IMU integration will be off.")
+                      f"tags start roughly facing +x (yaw prior 0 +/- {INITIAL_YAW_STD_DEG:.0f} deg), so its heading may not converge.")
 
     @classmethod
     def from_config(cls, cfg) -> "World":
