@@ -72,6 +72,10 @@ class FactorGraph:
         # Per-key calculateEstimate*/marginalCovariance are read directly from the smoother, so no step copies the whole window.
         isam_params = gt.ISAM2Params()
         isam_params.findUnusedFactorSlots = True  # Reuse slots freed by marginalization, or the factor array keeps growing
+        isam_params.setFactorization("Cholesky") 
+        isam_params.setRelinearizeThreshold(0.01) 
+        isam_params.relinearizeSkip = 1 
+        
         self.smoother = gt.IncrementalFixedLagSmoother(FG_SMOOTHER_LAG_S, isam_params)
         # Conditioning debug copies of everything given to iSAM (see PRINT_CONDITIONING)
         self._debug_graph = gt.NonlinearFactorGraph()

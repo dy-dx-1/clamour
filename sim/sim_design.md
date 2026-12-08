@@ -45,7 +45,7 @@ sim.py (main process)
     - Each tag's accel bias is drawn from clamour's own prior (`IMU_ACCEL_INITIAL_BIAS_MG ± _STD_MG`); the gyro bias is
       random (`IMU_GYRO_BIAS_STD`).
   - Random paths start facing +x (`START_HEADING`); the World warns if a scripted path starts more than
-    `INITIAL_YAW_STD_DEG` (30°) off (see Clamour changes).
+    `INITIAL_YAW_STD_DEG` (20°) off (see Clamour changes).
 - ✅ **Server** (`sim/world_server.py`): `serve(world)` runs a multiprocessing `BaseManager` from a daemon thread of sim.py and
   returns its address. sim.py uses the World object directly.
   - **Protocol:** typeid `'world'`, exposed methods listed in `EXPOSED`. They return plain types only (including numpy
@@ -109,7 +109,7 @@ sim.py (main process)
 - ✅ `interfaces/simulated_imu.py`: `SimulatedIMU(tag_id, world_address)`, see Architecture.
 - No other clamour changes are needed: the tag process overrides clamour's config and factories instead of adding hooks.
 - ✅ **Initial yaw.** No magnetometer, so tags must start roughly facing the anchor frame's +x (operating requirement, also
-  on hardware; the startup print says so). The FG yaw prior is 0 ± `INITIAL_YAW_STD_DEG` (30°, `clamour/config.py`), loose
+  on hardware; the startup print says so). The FG yaw prior is 0 ± `INITIAL_YAW_STD_DEG` (20°, `clamour/config.py`), loose
   enough for ranges + IMU motion to correct the residual heading once the tag accelerates horizontally. Pitch/roll stay at 2°.
 
 ## Things not to forget
@@ -143,7 +143,7 @@ sim.py (main process)
 8. ✅ **`sim.py`**, see Architecture.
 9. **Logging**: GT + estimates to file for offline metrics (RMSE etc.).
 10. **Validation**: single static tag → single moving tag → 5 tags with inter-tag ranging.
-    - **Yaw convergence:** start a tag far off +x (e.g. `START_HEADING` at 30–45°, at and past the prior's 1σ) and confirm
+    - **Yaw convergence:** start a tag far off +x (e.g. `START_HEADING` at 20–35°, at and past the prior's 1σ) and confirm
       the estimated heading converges to GT once it moves, and how fast at walking accelerations.
 
 ## Future work

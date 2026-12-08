@@ -243,8 +243,8 @@ class StateEstimator:
         gyro_samples = np.array([sample.angular_velocity for sample in self._pending_imu_samples])
         block_means = np.array([block.mean(axis=0) for block in np.array_split(gyro_samples, IMU_INIT_GYRO_BIAS_BLOCKS)])
         gyro_bias_mdps = gyro_samples.mean(axis=0)
-        # Setting 2.0 mdps floor (datasheet noise) to ensure the bias is not too confident
-        gyro_bias_std_mdps = np.maximum(block_means.std(axis=0, ddof=1) / np.sqrt(IMU_INIT_GYRO_BIAS_BLOCKS), 2.0)
+        # Setting 3.0 mdps floor (datasheet noise) to ensure the bias is not too confident TODO tune? 
+        gyro_bias_std_mdps = np.maximum(block_means.std(axis=0, ddof=1) / np.sqrt(IMU_INIT_GYRO_BIAS_BLOCKS), 3.0)
 
         # Motion check: a moving tag invalidates both the gyro bias and the SFLP attitude
         IMU_INIT_MAX_STATIONARY_GYRO_STD_MDPS = 100.0

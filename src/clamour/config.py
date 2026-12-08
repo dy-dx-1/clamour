@@ -20,7 +20,7 @@ TX_POWER_CONFIG = None     # Overwrites default TX power setting if different fr
 ESTIMATOR_TYPE = "FG"     # EKF or FG (Factor Graph)
 # Yaw has no absolute reference (no magnetometer): tags must start roughly facing the anchor frame's +X.
 # FG initial yaw prior is 0 +/- this std; the graph corrects the residual heading error once the tag moves.
-INITIAL_YAW_STD_DEG = 30.0
+INITIAL_YAW_STD_DEG = 20.0
 # FG sliding window, in seconds: states older than this are marginalized into a prior on the window.
 # A run shorter than the lag behaves exactly as the full graph: if a test needs the full graph, set a lag longer than the run.
 FG_SMOOTHER_LAG_S = 60 * 60.0
@@ -41,11 +41,11 @@ IMU_ACCEL_INITIAL_BIAS_MG   = np.array([-1.9653053938720833, -14.595203153973426
 
 # Per-axis standard deviations of the initial accel bias in mg 
 # NOTE TEMP VALUES AWAITING CALIB TODO
-IMU_ACCEL_INITIAL_BIAS_STD_MG = np.array([0.5, 0.5, 0.5])
+IMU_ACCEL_INITIAL_BIAS_STD_MG = np.array([1.5, 1.5, 1.5])
 # Accelerometer and gyro bias random-walk covariance densities. These are
 # variances per second and require Allan-variance analysis for calibration.
-IMU_ACCEL_WALK_COV_MG2_PER_S = 0.032**2  # (mg^2)/s
-IMU_GYRO_WALK_COV_MDPS2_PER_S = 5.73**2  # (mdps^2)/s
+IMU_ACCEL_WALK_COV_MG2_PER_S =  0.3**2  # (mg^2)/s
+IMU_GYRO_WALK_COV_MDPS2_PER_S = 10.0**2  # (mdps^2)/s
 # Multipliers on the datasheet noise densities (std, so covariances scale by their square). Datasheet values are
 # ideal bench figures: they leave out vibration, sample-and-hold integration error, timestamp jitter and residual
 # calibration errors. TODO tune each one with NEES.
