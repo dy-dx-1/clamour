@@ -72,7 +72,10 @@ class FactorGraph:
         # Per-key calculateEstimate*/marginalCovariance are read directly from the smoother, so no step copies the whole window.
         isam_params = gt.ISAM2Params()
         isam_params.findUnusedFactorSlots = True  # Reuse slots freed by marginalization, or the factor array keeps growing
-        isam_params.setFactorization("Cholesky") 
+        # As of Dec 12 using QR for now, more robust to poor conditionning (loose position with tight IMU), which Cholesky can't handle on sliding window marginalization 
+        # I'll retry Cholesky once IMU is calibrated. If still not possible, we'll keep QR and use a smaller window for deployment. 
+        # In any case, using QR costs a constant factor more per elimination.
+        isam_params.setFactorization("QR")
         isam_params.setRelinearizeThreshold(0.01) 
         isam_params.relinearizeSkip = 1 
         
@@ -161,11 +164,12 @@ class FactorGraph:
             )
 
         ## External measurements
-        self._add_ranging_data(new_state_id - 1, graph, initial_values, previous_range_observations)
+        previous_neighbor_keys = self._add_ranging_data(new_state_id - 1, graph, initial_values, previous_range_observations)
         self._add_ranging_data(new_state_id, graph, initial_values, range_observations)
 
         ## Updating graph and internal data with the posterior
-        self._update_isam(graph, initial_values, new_state_id)
+        # Neighbor keys of the previous state get its time, so they are marginalized in the same step as that state
+        self._update_isam(graph, initial_values, new_state_id, {key: state_start_ns for key in previous_neighbor_keys})
         # Only read the newest keys for efficiency 
         self._state = gt.NavState(self.smoother.calculateEstimatePose3(x_new), self.smoother.calculateEstimateVector(v_new))
         if hasattr(self, "pim"):
@@ -189,15 +193,18 @@ class FactorGraph:
         pass
 
     ### -------------------------------------------------- INTERNAL COMPUTATION METHODS --------------------------------------------------
-    def _update_isam(self, graph, initial_values, state_id:int):
+    def _update_isam(self, graph, initial_values, state_id:int, key_times_ns:dict[int, int] | None = None):
         """
         Solver update plus the conditioning debug (see PRINT_CONDITIONING), which also prints if the update fails.
-        Every new key is stamped with the current state time (self.last_state_time_ns) so the smoother knows when to
-        marginalize it. Anchors are re-stamped on every update: they are shared by all states and their factors/values are added
+        Every new key is stamped with the time of the state it belongs to, so the smoother marginalizes it with that state:
+        the current state time (self.last_state_time_ns) by default, or its EstimatorClock time in key_times_ns.
+        Anchors are re-stamped on every update: they are shared by all states and their factors/values are added
         only once (see seen_anchors), so they must never leave the window. Re-stamping only updates the smoother's key->time
         bookkeeping, it adds no factor or value.
         """
-        elapsed_s = (self.last_state_time_ns - self._initial_state_time_ns) / NANOSECONDS_PER_SECOND
+        key_times_ns = key_times_ns or {}
+        to_elapsed_s = lambda time_ns: (time_ns - self._initial_state_time_ns) / NANOSECONDS_PER_SECOND
+        elapsed_s = to_elapsed_s(self.last_state_time_ns)
         # The debug copy holds the full graph, so it only matches the solver while nothing has been marginalized
         tracking = PRINT_CONDITIONING and state_id <= CONDITIONING_MAX_STATES and elapsed_s < FG_SMOOTHER_LAG_S
         if tracking:
@@ -205,7 +212,7 @@ class FactorGraph:
             self._debug_values.insert(initial_values)
         timestamps = gt.FixedLagSmootherKeyTimestampMap()
         for key in initial_values.keys():
-            timestamps.insert((key, elapsed_s))
+            timestamps.insert((key, to_elapsed_s(key_times_ns[key]) if key in key_times_ns else elapsed_s))
         for anchor_id in self.seen_anchors:
             timestamps.insert((gt.symbol('a', anchor_id), elapsed_s))
         try:
@@ -331,10 +338,12 @@ class FactorGraph:
     def _add_ranging_data(self, state_key, graph, initial_values, range_observations:list[RangeObservation]): 
         """
         Adds anchor and tag range observations to a graph state without adding a prior or solving for it.
+        Returns the neighbor-tag keys it inserted, so the caller can stamp them with the state's time.
         """
         #range_str = lambda ro: f"{ro.target_id}: {ro.distance_m:.3f}m"
         #print(f"Adding range observations {[range_str(ro) for ro in range_observations]}", 'info', 'loc')
         x = gt.symbol('x', state_key)
+        neighbor_keys = []
         for observation in range_observations:
             target_id = observation.target_id
             distance = observation.distance_m
@@ -362,8 +371,10 @@ class FactorGraph:
                 # is a good debugging step, as gt.noiseModel.Gaussian.Covariance will attempt to invert it to get the Information Matrix
                 graph.add(gt.PriorFactorPoint3(neighbor, gt.Point3(*n_pos), gt.noiseModel.Gaussian.Covariance(n_cov.astype(float)))) 
                 initial_values.insert(neighbor, gt.Point3(*n_pos))
-                # Adding range data 
+                neighbor_keys.append(neighbor)
+                # Adding range data
                 graph.add(gt.RangeFactor3D(x, neighbor, distance, RANGING_NOISE))
+        return neighbor_keys
 
     def _add_imu_link(self, state_id, graph, initial_values, interval_start_ns:int,
                       interval_end_ns:int, start_sample:TimedIMUSample,
