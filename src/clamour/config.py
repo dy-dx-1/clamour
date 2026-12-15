@@ -51,6 +51,8 @@ IMU_GYRO_WALK_COV_MDPS2_PER_S = 10.0**2  # (mdps^2)/s
 # calibration errors. TODO tune each one with NEES.
 IMU_ACCEL_NOISE_INFLATION = 5.0
 IMU_GYRO_NOISE_INFLATION = 5.0
+# Create factors from the IMU's pedometer (see estimator.py). Requires an IMU with a step counter.
+ENABLE_PEDOMETER = True
 
 ### Output control 
 ## Terminal
@@ -127,3 +129,5 @@ assert isinstance(IMU_ACCEL_WALK_COV_MG2_PER_S, float)
 assert isinstance(IMU_GYRO_WALK_COV_MDPS2_PER_S, float)
 assert isinstance(IMU_ACCEL_NOISE_INFLATION, float) and IMU_ACCEL_NOISE_INFLATION >= 1.0
 assert isinstance(IMU_GYRO_NOISE_INFLATION, float) and IMU_GYRO_NOISE_INFLATION >= 1.0
+assert isinstance(ENABLE_PEDOMETER, bool)
+assert not (ENABLE_PEDOMETER and IMU_TYPE is None) # the step counter is read from the IMU

@@ -319,16 +319,10 @@ class LSM6DSV320X(IMU):
         ## Enableing MLC at EMB_FUNC_B for false positive detection
         # Don't care about the FSM or FIFO compression
         self.bus.write_byte_data(self.TAD, 0x05, 1<<4)
-        ## Enableing false positive detection PEDO_CMD_REG 
-        # PEDO_CMD_REG is on embedded advanced features page 1, written indirectly (write procedure p.156)
-        self.bus.write_byte_data(self.TAD, 0x17, 1<<6)           # PAGE_RW: PAGE_WRITE = 1
-        self.bus.write_byte_data(self.TAD, 0x02, 0b0001<<4 | 1)  # PAGE_SEL: page 1 (bit 0 must be 1)
-        self.bus.write_byte_data(self.TAD, 0x08, 0x83)           # PAGE_ADDRESS
-        self.bus.write_byte_data(self.TAD, 0x09, 1<<2)           # PAGE_VALUE: FP_REJECTION_EN
-        self.bus.write_byte_data(self.TAD, 0x17, 0x00)           # PAGE_RW: PAGE_WRITE = 0
-        self.bus.write_byte_data(self.TAD, 0x02, 1)              # PAGE_SEL: back to page 0
         ## Return to the main register bank (FUNC_CFG_ACCESS), else main registers are inaccessible
         self.bus.write_byte_data(self.TAD, 0x01, 0x00)
+        ## Enableing false positive detection, FP_REJECTION_EN in PEDO_CMD_REG (0x83, advanced features page 1)
+        self._write_advanced_page(1, 0x83, 1<<2)
         ### Configuring FIFO
         self.fifo_config(data_freq = ODR_rate) 
         print(f"CONFIG COMPLETE, TEMP READING: {self.get_temp()}") 
@@ -491,6 +485,31 @@ class LSM6DSV320X(IMU):
         # From p.85, the conversion is 1LSB=21.7microseconds 
         raw_bytes = bytes(self.bus.read_i2c_block_data(self.TAD, 0x40, 4))
         return int.from_bytes(raw_bytes, 'little') if return_ticks else int.from_bytes(raw_bytes, 'little')*21.7
+
+    def _write_advanced_page(self, page:int, address:int, value:int)->None:
+        """
+        Writes a register of an embedded advanced features page (write procedure p.156).
+        Ends on the main register bank.
+        """
+        self.bus.write_byte_data(self.TAD, 0x01, 0x80) # FUNC_CFG_ACCESS: embedded functions bank
+        try:
+            self.bus.write_byte_data(self.TAD, 0x17, 1<<6)       # PAGE_RW: PAGE_WRITE = 1
+            self.bus.write_byte_data(self.TAD, 0x02, page<<4 | 1) # PAGE_SEL (bit 0 must be 1)
+            self.bus.write_byte_data(self.TAD, 0x08, address)    # PAGE_ADDRESS
+            self.bus.write_byte_data(self.TAD, 0x09, value)      # PAGE_VALUE
+            self.bus.write_byte_data(self.TAD, 0x17, 0x00)       # PAGE_RW: PAGE_WRITE = 0
+            self.bus.write_byte_data(self.TAD, 0x02, 1)          # PAGE_SEL: back to page 0
+        finally:
+            self.bus.write_byte_data(self.TAD, 0x01, 0x00) # Back to main bank
+
+    def set_step_debounce(self, steps:int)->None:
+        """
+        Sets the minimum number of steps before the step counter increments, PEDO_DEB_STEPS_CONF (0x84, advanced features page 1).
+        Default is 10.
+        """
+        if not 0 <= steps <= 0xFF:
+            raise ValueError(f"Step debounce must fit in a byte, got {steps}")
+        self._write_advanced_page(1, 0x84, steps)
 
     def step_count(self)->int:
         """

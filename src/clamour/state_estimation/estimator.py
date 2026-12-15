@@ -15,7 +15,7 @@ import numpy as np
 # NOTE: CustomEKF and FactorGraph are imported in _initialize_estimator so the EKF can run without gtsam installed
 from ..estimator_clock import EstimatorClock, SensorClockMapper
 from ..custom_terminal import print 
-from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S
+from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S, ENABLE_PEDOMETER
 from ..interfaces import IMU, Tag, Pose
 from ..sensor_events import RangeObservation, TimedIMUSample
 from ..contextManagedQueue import ContextManagedQueue
@@ -58,6 +58,18 @@ IMU_INIT_OBSERVATION_DELAYS = (0.25, 0.5, 1.0, 2.0)
 IMU_FIFO_WATERMARK_FRACTION = 0.70
 IMU_FIFO_WORST_CASE_WORDS_PER_SAMPLE = 3 # Words per grouped FIFO sample: ex: accel, gyro, timestamp 
 IMU_FIFO_POLL_SAFETY_FACTOR = 0.5
+# Pedometer step windows (see _poll_step_window), used when ENABLE_PEDOMETER is set
+PEDOMETER_DEBOUNCE_STEPS = 5             # Set on the IMU: steps it needs before counting a walk
+STEP_WINDOW_STEPS = 15                   # Steps that close a window
+STEP_TIMEOUT_NS = round(2.0 * NS_PER_S)  # No step for this long ends the walk (slow walking is ~1 step/s)
+assert STEP_WINDOW_STEPS > PEDOMETER_DEBOUNCE_STEPS
+
+@dataclass
+class StepWindow:
+    """Steps counted between two state boundaries (EstimatorClock ns)."""
+    start_time_ns: int
+    end_time_ns: int
+    steps: int
 
 @dataclass
 class SensorBatch:
@@ -73,6 +85,7 @@ class SensorBatch:
     messages: list[UpdateMessage]
     imu_start_sample: TimedIMUSample | None
     imu_samples: list[TimedIMUSample]
+    step_window: StepWindow | None = None
 
 class StateEstimator:
     """
@@ -113,6 +126,13 @@ class StateEstimator:
         # The latest measurement at or before the current state boundary.  Its
         # value is held until the next sample for zero-order-hold integration.
         self._held_imu_sample: TimedIMUSample | None = None
+
+        # Pedometer step window tracking (see _poll_step_window)
+        self._pedometer_enabled = False
+        self._last_step_count = 0
+        self._last_step_ns = 0
+        self._step_window_start_ns: int | None = None  # None while not walking
+        self._step_window_steps = 0
 
         if SAVE_TO_CSV:
             self.state_csv = open('pose_estimation.csv', 'w')
@@ -255,6 +275,11 @@ class StateEstimator:
         
         # Samples were taken before the first state, they can't be integrated
         self._pending_imu_samples.clear()
+
+        if ENABLE_PEDOMETER:
+            self._pedometer_enabled = True
+            imu.set_step_debounce(PEDOMETER_DEBOUNCE_STEPS)
+            self._last_step_count = imu.step_count()
         return initial_attitude, gyro_bias_mdps, gyro_bias_std_mdps
 
     def _idle(self, max_sleep_ns: int) -> None:
@@ -309,14 +334,16 @@ class StateEstimator:
 
             # Aggregate interval IMU samples if available and refresh IMU clock mapping if needed
             imu_start_sample, imu_samples = self._take_interval_imu_samples(last_state_boundary, next_boundary)
+            step_window = self._poll_step_window(next_boundary) if self._pedometer_enabled else None
 
-            # Aggregate all messages and process them 
+            # Aggregate all messages and process them
             batch = SensorBatch(
                 start_time_ns=last_state_boundary,
                 boundary_time_ns=next_boundary,
                 messages=pending_messages,
                 imu_start_sample=imu_start_sample,
                 imu_samples=imu_samples,
+                step_window=step_window,
             )
             pending_messages = self._process_sensor_batch(batch)
 
@@ -374,6 +401,38 @@ class StateEstimator:
         if self.estimator_clock.now_ns() - self._last_imu_clock_observation_ns >= IMU_CLOCK_REFRESH_INTERVAL_NS:
             self._observe_imu_clock()
         return start_sample, interval_samples
+
+    def _poll_step_window(self, boundary_time_ns: int) -> StepWindow | None:
+        """
+        Polls the IMU step counter once per state interval and returns a StepWindow once it holds STEP_WINDOW_STEPS.
+        Windows start and end on state boundaries.
+        """
+        count = self.imu.step_count()
+        new_steps = (count - self._last_step_count) % 2**16  # Counter wraps at 2^16
+        self._last_step_count = count
+        if new_steps == 0:
+            # A timed-out partial window has no reliable end state boundary, so discard it.
+            if self._step_window_start_ns is not None and boundary_time_ns - self._last_step_ns >= STEP_TIMEOUT_NS:
+                self._step_window_start_ns = None  # Walk stopped: the partial window is dropped
+            return None
+        self._last_step_ns = boundary_time_ns
+
+        if self._step_window_start_ns is None:
+            # Walk start: the first increase releases the debounce steps at once, though they were taken over the
+            # previous seconds. It is discarded and opens the window: losing these steps is preferred over
+            # assigning them to the wrong states.
+            self._step_window_start_ns = boundary_time_ns
+            self._step_window_steps = 0
+            return None
+
+        self._step_window_steps += new_steps
+        if self._step_window_steps < STEP_WINDOW_STEPS:
+            return None
+        window = StepWindow(self._step_window_start_ns, boundary_time_ns, self._step_window_steps)
+        # Windows chain while walking: the next one starts at this state
+        self._step_window_start_ns = boundary_time_ns
+        self._step_window_steps = 0
+        return window
 
     def _read_imu_fifo_into_pending(self) -> None:
         """Read all currently available FIFO words into self._pending_imu_samples."""
@@ -476,7 +535,9 @@ class StateEstimator:
             self._coalesce_ranges(previous_state_ranges),
         )
             
-        """ 
+        # TODO: batch.step_window becomes a factor 
+
+        """
         PEDOMETER AND CUSTOM POSES NOT YET IMPLEMENTED
         # A step must become a relative step factor between timestamp-bracketing states
 

@@ -95,6 +95,15 @@ class IMU(ABC):
     def get_attitude(self) -> tuple[float, float, float]:
         """Return the current (yaw, pitch, roll) attitude estimate in degrees, following the convention X=pitch, Y=roll, Z=yaw."""
 
+    ### PEDOMETER (used when ENABLE_PEDOMETER is set in config.py)
+    @abstractmethod
+    def step_count(self) -> int:
+        """Return the hardware step counter, wrapping at 2**16."""
+
+    @abstractmethod
+    def set_step_debounce(self, steps: int) -> None:
+        """Set the number of consecutive steps needed before the step counter starts counting a walk."""
+
     @abstractmethod
     def close(self) -> None:
         """Release the hardware connection."""
