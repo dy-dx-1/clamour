@@ -1,20 +1,17 @@
-import csv
+import numpy as np
 from time import sleep
-
 from statistics import median
 from math import ceil
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from queue import Empty
 from typing import Callable, ContextManager, Literal
-from multiprocessing.synchronize import Lock
-import numpy as np
 
 # NOTE: CustomEKF and FactorGraph are imported in _initialize_estimator so the EKF can run without gtsam installed
 from ..estimator_clock import EstimatorClock, SensorClockMapper
 from ..outputs import OUTPUT_CONTROLLERS
 from ..custom_terminal import print 
-from ..config import SAVE_TO_CSV, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S, ENABLE_PEDOMETER
+from ..config import INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S, ENABLE_PEDOMETER
 from ..interfaces import IMU, Tag, Pose
 from ..sensor_events import RangeObservation, TimedIMUSample
 from ..contextManagedQueue import ContextManagedQueue
@@ -136,15 +133,6 @@ class StateEstimator:
         self._step_window_start_id: int | None = None  # State id opening the window, None while not walking
         self._step_window_steps = 0
 
-        if SAVE_TO_CSV:
-            self.state_csv = open('pose_estimation.csv', 'w')
-            self.writer = csv.DictWriter(self.state_csv, fieldnames=[
-                'tag_id', 'timestamp', 'update_type',
-                'estimator_x', 'estimator_y', 'estimator_z', 'estimator_yaw',
-                'covariance_matrix', 'slots', 'two_hop_neighbors'])
-            self.writer.writeheader()
-
-
         self.floorplan = Floorplan() # NOTE TODO: currently unused 
         self.current_room = self.floorplan.rooms['24'] 
 
@@ -157,7 +145,7 @@ class StateEstimator:
             print(f'State Estimator crashed! Error: {e}', 'error', 'loc')
             raise
         finally:
-            # Ensure all controllers always close safely 
+            # Ensure controllers always close safely 
             for controller in OUTPUT_CONTROLLERS: 
                 controller.close() 
 
@@ -619,30 +607,3 @@ class StateEstimator:
 
         if self.sound_queue is not None:
             self.sound_queue.put(SoundMessage.save(SoundMessage(pose)))
-
-    def _write_csv_row(self, message: UpdateMessage, pose: Pose):
-        """
-        NOTE: Previously, this function also printed the raw position pre-EKF. During the move to FGs, I've removed this option. 
-        This is because we now directly deal with multiple ranges, so we'd either need to:
-        - Add a function inside the estimator that returns the 'non optimized' geometric value 
-        - Add a function on here that quickly computes an estimation to generate raw values (not ideal, as we'd be doing the calc twice)
-        ALSO: would need to figure out how to consider the IMU effect on the 'raw pos'. Do we incorporate it? Or do we just print out geometric results?
-        What would be the benefit?
-
-        Since the answer to these questions may be clearer in the future, leaving it without raw position for now (2026-08-18).
-
-        NOTE: ``message`` is always a RANGING message. TODO add compatibility to IMU in future
-        """
-        self.writer.writerow({
-            'tag_id': self.tag.tag_id,
-            'timestamp': message.timestamp,
-            'update_type': message.update_type,
-            'estimator_x': pose.x,
-            'estimator_y': pose.y,
-            'estimator_z': pose.z,
-            'estimator_yaw': pose.heading,
-            'covariance_matrix': "to implement", # previously: np.linalg.det(self.estimator.P)
-            'slots': message.slots,
-            'two_hop_neighbors': self.last_known_neighbors
-        })
-        self.state_csv.flush()
