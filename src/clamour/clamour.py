@@ -8,7 +8,6 @@ from .estimator_clock import EstimatorClock
 from .tdma_node import TDMANode
 from .contextManagedQueue import ContextManagedQueue
 from .contextManagedProcess import ContextManagedProcess
-#from .pedometer import Pedometer
 from .interfaces import IMU, LSM6DSV320X, Pose
 from .messages.customOdometryMessage import CustomOdometryMessage
 from .runnableProcess import RunnableProcess
@@ -68,7 +67,7 @@ class Clamour:
     def __init__(self, custom_odometries):
         self.custom_odometries = custom_odometries
 
-    def start(self, sound: bool, pose_callback, communication_queue):
+    def start(self, sound: bool, communication_queue):
         # The different levels of context managers are required to ensure everything starts and stops cleanly.
         with TAG_FACTORY() as shared_tag: # Type of tag defined in config file 
             shared_tag_lock = Lock()
@@ -79,9 +78,8 @@ class Clamour:
             with ContextManagedQueue() as sound_queue:
                 sound_processing_queue = sound_queue if sound else None # Passing None instead of a sound queue to the StateEstimator turns off the sound function
                 estimator = StateEstimator(shared_tag, create_imu,
-                                           estimator_clock, ESTIMATOR_TYPE, pose_callback,
+                                           estimator_clock, ESTIMATOR_TYPE,
                                            communication_queue, sound_processing_queue)
-                #pedometer = Pedometer(communication_queue, shared_pozyx, shared_pozyx_lock)
                 tdma_node = TDMANode(communication_queue, shared_tag, shared_tag_lock, tag_id, estimator_clock)
                 if sound:
                     sound_player = SoundManager(sound_queue)
@@ -89,23 +87,18 @@ class Clamour:
                     estimator_process.start()
                     with ContextManagedProcess(target=tdma_node.run) as tdma_process:
                         tdma_process.start()
-                        #with ContextManagedProcess(target=pedometer.run) as pedometer_process:
-                            #pedometer_process.start()
-
-                        #    if sound:  was like this before, indented under pedometer, just couldn'T run it yet
-                        #        keep_alive(sound_player)
                         if sound:
                             keep_alive(sound_player)
 
     # TODO NOTE : eval if we need start_non_blocking and _on_custom_pose_update and what's their point 
-    def start_non_blocking(self, sound: bool, pose_callback):
+    def start_non_blocking(self, sound: bool):
         self.communication_queue = Queue()
         for custom_odometry in self.custom_odometries:
             custom_odometry.set_pose_listener(self._on_custom_pose_update)
 
         clamour_process = ContextManagedProcess(
             target=self.start,
-            args=[sound, pose_callback, self.communication_queue],
+            args=[sound, self.communication_queue],
         )
         clamour_process.start()
 

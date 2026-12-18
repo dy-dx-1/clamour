@@ -103,21 +103,18 @@ class StateEstimator:
     - imu_factory: function that creates an IMU instance or None if not available 
     - estimator_clock: EstimatorClock object that will serve as common clock time
     - estimator_type: EKF or Factor Graph
-    - pose_callback: Function that takes a Pose and prints it on pose update # TODO remove? just put inside?
     - communication_queue: Queue where pose updates / messages to process appear 
     - sound_queue: Optional, if a Queue is passed, will send updates to it to allow for sound playing 
     """
     def __init__(self, tag: Tag, imu_factory: Callable[[], ContextManager[IMU | None]],
                   estimator_clock: EstimatorClock, estimator_type: Literal['EKF', 'FG'], 
-                  pose_callback, communication_queue: ContextManagedQueue, sound_queue: None|ContextManagedQueue):
+                  communication_queue: ContextManagedQueue, sound_queue: None|ContextManagedQueue):
         self.tag = tag 
 
         self.estimator = None 
         self.estimator_type = estimator_type # validity check done in config  
 
         self.last_known_neighbors = {}
-
-        self.pose_callback = pose_callback # NOTE future eval if can just put this in here, idk why need to pass it as arg
 
         self.sound_queue = sound_queue
         self.com_queue = communication_queue
@@ -620,8 +617,6 @@ class StateEstimator:
         # No tag lock: the pose is a SharedPose with its own lock, and the TDMA process holds the
         # tag lock during ranging/listening (DW timeouts of ~15ms), which would stall the fusion loop.
         self.tag.pose = pose
-
-        self.pose_callback(pose)
 
         if DYNAMIC_MIST:
             packet = struct.pack("<ifff", self.tag.tag_id, *pose.coordinates)
