@@ -53,6 +53,8 @@ IMU_ACCEL_NOISE_INFLATION = 5.0
 IMU_GYRO_NOISE_INFLATION = 5.0
 # Create factors from the IMU's pedometer (see estimator.py). Requires an IMU with a step counter.
 ENABLE_PEDOMETER = True
+# Height of the person carrying the tag, in m. Sets the pedometer step length (~0.415 x height).
+USER_HEIGHT_M = 1.75
 
 ### Output control 
 ## Terminal
@@ -131,3 +133,4 @@ assert isinstance(IMU_ACCEL_NOISE_INFLATION, float) and IMU_ACCEL_NOISE_INFLATIO
 assert isinstance(IMU_GYRO_NOISE_INFLATION, float) and IMU_GYRO_NOISE_INFLATION >= 1.0
 assert isinstance(ENABLE_PEDOMETER, bool)
 assert not (ENABLE_PEDOMETER and IMU_TYPE is None) # the step counter is read from the IMU
+assert isinstance(USER_HEIGHT_M, float) and 1.0 < USER_HEIGHT_M < 2.5

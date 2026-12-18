@@ -63,12 +63,18 @@ PEDOMETER_DEBOUNCE_STEPS = 5             # Set on the IMU: steps it needs before
 STEP_WINDOW_STEPS = 15                   # Steps that close a window
 STEP_TIMEOUT_NS = round(2.0 * NS_PER_S)  # No step for this long ends the walk (slow walking is ~1 step/s)
 assert STEP_WINDOW_STEPS > PEDOMETER_DEBOUNCE_STEPS
+# At most STEP_WINDOW_STEPS step events, each separated by less than the timeout, can span a window.
+assert STEP_WINDOW_STEPS * STEP_TIMEOUT_NS <= FG_SMOOTHER_LAG_S * NS_PER_S
+# A window is split in pieces of ~1 step (normal cadence ~2 steps/s), short enough that their chord ~ walked arc
+STEP_PIECE_STATES = max(1, round(0.5 / STATE_INTERVAL)) # (1state/STATE_INTERVAL * 0.5s/1step) 
 
 @dataclass
 class StepWindow:
-    """Steps counted between two state boundaries (EstimatorClock ns)."""
-    start_time_ns: int
-    end_time_ns: int
+    """
+    Steps counted over a window of graph states.
+    ``piece_state_ids`` are the state ids splitting it in ~1-step pieces: first = window start, last = window end.
+    """
+    piece_state_ids: list[int]
     steps: int
 
 @dataclass
@@ -76,10 +82,10 @@ class SensorBatch:
     """
     Measurements collected for one future graph-state interval.
 
-    ``imu_start_sample`` is the latest sample at or before ``start_time_ns``;
-    it supplies the initial zero-order-held value. Boundary and measurement
-    times are integer nanoseconds on the shared estimator clock.
+    ``imu_start_sample`` is the latest sample at or before ``start_time_ns``; it supplies the initial zero-order-held value. 
+    Boundary and measurement times on the shared estimator clock.
     """
+    state_id: int  # Id of the state created at boundary_time_ns (the initial state is 0)
     start_time_ns: int
     boundary_time_ns: int
     messages: list[UpdateMessage]
@@ -131,7 +137,7 @@ class StateEstimator:
         self._pedometer_enabled = False
         self._last_step_count = 0
         self._last_step_ns = 0
-        self._step_window_start_ns: int | None = None  # None while not walking
+        self._step_window_start_id: int | None = None  # State id opening the window, None while not walking
         self._step_window_steps = 0
 
         if SAVE_TO_CSV:
@@ -314,6 +320,7 @@ class StateEstimator:
         # Start from the first graph state's time
         last_state_boundary = first_state_time_ns
         next_boundary = last_state_boundary + STATE_INTERVAL_NS
+        state_id = 0  # Id of the last created state. Every interval creates exactly one state, so ids match the estimator's.
         pending_messages: list[UpdateMessage] = []
 
         while True:
@@ -334,10 +341,14 @@ class StateEstimator:
 
             # Aggregate interval IMU samples if available and refresh IMU clock mapping if needed
             imu_start_sample, imu_samples = self._take_interval_imu_samples(last_state_boundary, next_boundary)
-            step_window = self._poll_step_window(next_boundary) if self._pedometer_enabled else None
+            
+            # Update the interval counter and check if we have a step window 
+            state_id += 1
+            step_window = self._poll_step_window(next_boundary, state_id) if self._pedometer_enabled else None
 
             # Aggregate all messages and process them
             batch = SensorBatch(
+                state_id=state_id,
                 start_time_ns=last_state_boundary,
                 boundary_time_ns=next_boundary,
                 messages=pending_messages,
@@ -402,37 +413,43 @@ class StateEstimator:
             self._observe_imu_clock()
         return start_sample, interval_samples
 
-    def _poll_step_window(self, boundary_time_ns: int) -> StepWindow | None:
+    def _poll_step_window(self, boundary_time_ns: int, state_id: int) -> StepWindow | None:
         """
         Polls the IMU step counter once per state interval and returns a StepWindow once it holds STEP_WINDOW_STEPS.
-        Windows start and end on state boundaries.
+        Windows start and end on states (``state_id`` is the state at ``boundary_time_ns``).
         """
         count = self.imu.step_count()
         new_steps = (count - self._last_step_count) % 2**16  # Counter wraps at 2^16
         self._last_step_count = count
         if new_steps == 0:
-            # A timed-out partial window has no reliable end state boundary, so discard it.
-            if self._step_window_start_ns is not None and boundary_time_ns - self._last_step_ns >= STEP_TIMEOUT_NS:
-                self._step_window_start_ns = None  # Walk stopped: the partial window is dropped
+            # If get 0 new steps during an on-going count and the timeout passed, discard the window
+            # We can't know the exact end state of a walk for a timed out window
+            if self._step_window_start_id is not None and boundary_time_ns - self._last_step_ns >= STEP_TIMEOUT_NS:
+                self._step_window_start_id = None  
             return None
         self._last_step_ns = boundary_time_ns
 
-        if self._step_window_start_ns is None:
-            # Walk start: the first increase releases the debounce steps at once, though they were taken over the
-            # previous seconds. It is discarded and opens the window: losing these steps is preferred over
-            # assigning them to the wrong states.
-            self._step_window_start_ns = boundary_time_ns
+        if self._step_window_start_id is None:
+            # A walk started: discard the steps that trigerred it (debounce) 
+            # This loses some steps, but is preferred over assigning them to the wrong states
+            # as we can't know when the debounce steps started. 
+            self._step_window_start_id = state_id
             self._step_window_steps = 0
             return None
 
         self._step_window_steps += new_steps
         if self._step_window_steps < STEP_WINDOW_STEPS:
             return None
-        window = StepWindow(self._step_window_start_ns, boundary_time_ns, self._step_window_steps)
+
+        # If we get here, we have a valid full window 
+        start_id, steps = self._step_window_start_id, self._step_window_steps
         # Windows chain while walking: the next one starts at this state
-        self._step_window_start_ns = boundary_time_ns
+        self._step_window_start_id = state_id
         self._step_window_steps = 0
-        return window
+        # Equal pieces of ~STEP_PIECE_STATES states (at least 1 state each)
+        n_pieces = max(1, round((state_id - start_id) / STEP_PIECE_STATES))
+        piece_state_ids = [int(i) for i in np.linspace(start_id, state_id, n_pieces + 1).round()]
+        return StepWindow(piece_state_ids, steps)
 
     def _read_imu_fifo_into_pending(self) -> None:
         """Read all currently available FIFO words into self._pending_imu_samples."""
@@ -483,8 +500,10 @@ class StateEstimator:
         interval_range_message = None  # Last message with a range in this interval, used for CSV
         step_messages = []
 
-        # instrumentation range assignment
-        total_count = 0
+        # NOTE as of 18dec, dropping all ranges not at beginning or end of window 
+        # through testing, this amounts to roughly 66% of ranges dropped. It's sufficient for now 
+        # but ideally in future want a custom factor that takes into account the delay using the predicted velocity. 
+        # this way we keep all ranges and can do proper outlier handling. 
         for message in batch.messages:
             if message.update_type in (UpdateType.TOPOLOGY, UpdateType.RANGING):
                 self.last_known_neighbors = message.topology
@@ -492,13 +511,11 @@ class StateEstimator:
                 future_observations = []
                 for observation in message.range_observations:
                     if observation.event_time_ns <= batch.start_time_ns:
-                        # TODO: Assign delayed measurements to their historical graph state if needed
-                        print(f"WARNING: Dropping late range to {observation.target_id} acquired at {observation.event_time_ns} ns; "
-                              f"current interval starts at {batch.start_time_ns} ns.", 'error', 'loc')
+                        pass 
+                        # This print really only triggers on startup, the range lateness allowance takes care of this 
+                        #print(f"WARNING: Dropping late range to {observation.target_id} acquired at {observation.event_time_ns} ns; "
+                        #      f"current interval starts at {batch.start_time_ns} ns.", 'error', 'loc')
                     elif observation.event_time_ns <= batch.boundary_time_ns:
-                        # instrumentation range assignment
-                        total_count+=1
-                        ##
                         interval_range_message = message
                         if not observation.is_anchor:
                             # Tag ranges are scarce (only used with < 3 anchors) and the neighbor pose
@@ -521,11 +538,6 @@ class StateEstimator:
                     future_range_messages.append(message)
             elif message.update_type == UpdateType.PEDOMETER:
                 step_messages.append(message)
-        # instrumentation range assignment (counted before coalescing)
-        current_count = len(interval_ranges)
-        past_count = len(previous_state_ranges)
-        print(f"Saw {total_count} ro's, {current_count} were current, {past_count} were for previous, {total_count-current_count-past_count} were discarded", 'info', 'loc')
-
         # Create the new state and integrate the info from the sensor batch.
         self.estimator.advance_to(
             batch.boundary_time_ns,
@@ -534,13 +546,12 @@ class StateEstimator:
             self._coalesce_ranges(interval_ranges),
             self._coalesce_ranges(previous_state_ranges),
         )
-            
-        # TODO: batch.step_window becomes a factor 
+
+        if batch.step_window is not None:
+            self.estimator.pedometer_update(batch.step_window.piece_state_ids, batch.step_window.steps)
 
         """
-        PEDOMETER AND CUSTOM POSES NOT YET IMPLEMENTED
-        # A step must become a relative step factor between timestamp-bracketing states
-
+        CUSTOM POSES NOT YET IMPLEMENTED
         # CustomOdometry is intentionally not forwarded here.  It will either be
         # removed with the retired Cognifly integration or reintroduced later as a
         # generic, explicitly framed PoseObservation factor.

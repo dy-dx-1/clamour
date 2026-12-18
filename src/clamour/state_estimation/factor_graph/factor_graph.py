@@ -9,7 +9,7 @@ from ...config import (ANCHOR_POS_UNCERTAINTY_M,
                        IMU_ACCEL_INITIAL_BIAS_MG, IMU_ACCEL_INITIAL_BIAS_STD_MG,
                        IMU_ACCEL_WALK_COV_MG2_PER_S, IMU_GYRO_WALK_COV_MDPS2_PER_S,
                        IMU_ACCEL_NOISE_INFLATION, IMU_GYRO_NOISE_INFLATION, INITIAL_YAW_STD_DEG,
-                       FG_SMOOTHER_LAG_S)
+                       FG_SMOOTHER_LAG_S, USER_HEIGHT_M)
 ANCHORS = Anchors()
 
 ### Defining noise models
@@ -25,6 +25,12 @@ CONSTANT_VELOCITY_NOISE = gt.noiseModel.Isotropic.Sigma(3, 0.5)  # m/s; delibera
 INITIAL_POSE_NOISE = gt.noiseModel.Diagonal.Sigmas([np.deg2rad(2)] * 2 + [np.deg2rad(INITIAL_YAW_STD_DEG)] + [50] * 3)
 # Constant-velocity odometry: rotation (rad) then translation (m). Very loose, except on z where less movement is expected.
 CONSTANT_VEL_ODOMETRY_NOISE = gt.noiseModel.Diagonal.Sigmas([0.05, 0.05, 0.05, 0.5, 0.5, 0.2])
+# Pedometer 
+STEP_LENGTH_M = 0.414 * USER_HEIGHT_M  # Usual height-based step length approximation
+STEP_PIECE_NOISE_FLOOR_M = 0.1         # Independent per-piece error: pace changes within the window, step timing
+# Relative std of the step length.
+# Conservative because the step length is uncertain and the error is shared by every step. Steps are a weak global anchor. 
+PEDOMETER_STEP_LENGTH_REL_STD = 0.20
 
 GRAVITY_M_S2 = 9.80665  # m/s^2
 MG_TO_M_PER_S2 = GRAVITY_M_S2 / 1000
@@ -170,14 +176,50 @@ class FactorGraph:
         ## Updating graph and internal data with the posterior
         # Neighbor keys of the previous state get its time, so they are marginalized in the same step as that state
         self._update_isam(graph, initial_values, new_state_id, {key: state_start_ns for key in previous_neighbor_keys})
-        # Only read the newest keys for efficiency 
-        self._state = gt.NavState(self.smoother.calculateEstimatePose3(x_new), self.smoother.calculateEstimateVector(v_new))
+        self._read_posterior(new_state_id)
+
+    def pedometer_update(self, piece_state_ids:list[int], steps:int):
+        """
+        Constrains the distance walked over a pedometer window.
+        - piece_state_ids: state ids splitting the window in ~1-step pieces, first = window start, last = window end
+        - steps: steps counted over the window
+
+        Steps are spread evenly in time: piece k gets dₖ = steps · STEP_LENGTH_M · (its states / window states).
+        Over ~1 step the chord between the piece's end states ~ the walked arc, even in turns, so each piece is a range.
+        The range is 3D, but ~XY on level ground since the horizontal distance>>vertical. At most, it shortens the XY slightly. 
+        Since this is a weak constraint, it should still << noise. Stairs/ramps break this, but not for this use case anyways. 
+
+        The step length error is shared by all pieces, but separate factors treat their errors as independent,
+        which would make the window's total length √N too confident. Each piece's std is inflated by √N to compensate:
+        σₖ = √( N · rel² · dₖ² + σ_η² ), N pieces, rel = PEDOMETER_STEP_LENGTH_REL_STD, σ_η = STEP_PIECE_NOISE_FLOOR_M.
+        """
+        if piece_state_ids[-1] != self._state_counter:
+            raise ValueError(f"Pedometer window must end on the newest state ({self._state_counter}), got {piece_state_ids[-1]}")
+        n_pieces = len(piece_state_ids) - 1
+        window_states = piece_state_ids[-1] - piece_state_ids[0]
+        graph = gt.NonlinearFactorGraph()
+        for start_id, end_id in zip(piece_state_ids[:-1], piece_state_ids[1:]):
+            distance = steps * STEP_LENGTH_M * (end_id - start_id) / window_states
+            sigma = np.sqrt(n_pieces * (PEDOMETER_STEP_LENGTH_REL_STD * distance)**2 + STEP_PIECE_NOISE_FLOOR_M**2)
+            graph.add(gt.RangeFactorPose3(gt.symbol('x', start_id), gt.symbol('x', end_id), distance,
+                                          gt.noiseModel.Isotropic.Sigma(1, sigma)))
+        self._update_isam(graph, gt.Values(), self._state_counter)
+        self._read_posterior(self._state_counter)
+    
+    def custom_odometry_update():
+        pass
+
+    ### -------------------------------------------------- INTERNAL COMPUTATION METHODS --------------------------------------------------
+    def _read_posterior(self, state_id:int):
+        """Updates the internal state, bias and covariance from the newest state's posterior. Only reads the specified keys for efficiency."""
+        x, v = gt.symbol('x', state_id), gt.symbol('v', state_id)
+        self._state = gt.NavState(self.smoother.calculateEstimatePose3(x), self.smoother.calculateEstimateVector(v))
         if hasattr(self, "pim"):
-            # Kept on both motion paths so the next link always starts from the latest bias posterior.
-            self._bias = self.smoother.calculateEstimateConstantBias(gt.symbol('b', new_state_id))
+            # If IMU, updating bias 
+            self._bias = self.smoother.calculateEstimateConstantBias(gt.symbol('b', state_id))
             self.pim.resetIntegrationAndSetBias(self._bias)
         # Updating covariance (m^2)
-        covariance = self.smoother.marginalCovariance(x_new)
+        covariance = self.smoother.marginalCovariance(x)
         self.covars = (
             covariance[3, 3],
             covariance[4, 4],
@@ -185,14 +227,8 @@ class FactorGraph:
             covariance[3, 4],
             covariance[3, 5],
             covariance[4, 5],
-        )   
+        )
 
-    def pedometer_update():
-        pass 
-    def custom_odometry_update():
-        pass
-
-    ### -------------------------------------------------- INTERNAL COMPUTATION METHODS --------------------------------------------------
     def _update_isam(self, graph, initial_values, state_id:int, key_times_ns:dict[int, int] | None = None):
         """
         Solver update plus the conditioning debug (see PRINT_CONDITIONING), which also prints if the update fails.
