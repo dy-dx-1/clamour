@@ -25,6 +25,19 @@ INITIAL_YAW_STD_DEG = 20.0
 # A run shorter than the lag behaves exactly as the full graph: if a test needs the full graph, set a lag longer than the run.
 FG_SMOOTHER_LAG_S = 60 * 60.0
 
+### Anchor definition 
+# Anchors are represented by dicts in a tuple 
+# Anchor IDs are expected to be >0 and <=10. Spatial coordinates are in m.
+ANCHORS = ({'id': 1, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 1.213},
+           {'id': 2, 'level': 0, 'x': 1.373, 'y': 5.520, 'z': 2.190},
+           {'id': 3, 'level': 0, 'x': 1.372, 'y': 0.150, 'z': 0.128},
+           {'id': 4, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 0.302},
+           {'id': 5, 'level': 0, 'x': 0.793, 'y': 2.971, 'z': 2.190},
+           {'id': 6, 'level': 0, 'x': 4.582, 'y': 6.040, 'z': 1.460},
+           {'id': 7, 'level': 0, 'x': 0.223, 'y': 0.458, 'z': 2.190},
+           {'id': 8, 'level': 0, 'x': 5.045, 'y': 4.194, 'z': 1.070})
+ANCHOR_POS_UNCERTAINTY_M = 0.15  # +/- precision on each anchor coordinate, in m
+
 ### IMU control - Set IMU_TYPE to None for constant velocity model 
 IMU_TYPE = "LSM6DSV320X" 
 # The following parameters are specific to each individual hardware unit 
@@ -56,35 +69,24 @@ ENABLE_PEDOMETER = True
 # Height of the person carrying the tag, in m. Sets the pedometer step length (~0.415 x height).
 USER_HEIGHT_M = 1.75
 
-### Output control 
-## Terminal
+### Output control
+## Controllers - these direct the output of the estimator 
+# console prints to terminal 
+# csv buffers the positions and periodically (or on program exit) saves to a csv 
+# Dynamic sends position updates through a socket to use with utils/dynamic_MIST.py
+OUTPUTS = ["console"] # Any of "console", "csv", "dynamic"  
+## Terminal - Visibility of all prints 
 GEN_MSGS    = True     # Turn off/on general terminal output 
 DEVICE_MSGS = True     # Turn off/on device management-related terminal output  
 TDMA_MSGS   = True     # Turn off/on TDMA-related terminal output  
 LOC_MSGS    = True     # Turn off/on localization-related terminal output  
-## CSV saving 
-SAVE_TO_CSV = False     # Save localization data to csv or not 
-## Dynamic MIST sends position updates through a socket to use with utils/dynamic_MIST.py
-DYNAMIC_MIST = False 
-UDP_HOST = "127.0.0.1" # host and port need to match dynamic_MIST
-UDP_PORT = 5005
-
-### Anchor definition 
-# Anchors are represented by dicts in a tuple 
-# Anchor IDs are expected to be >0 and <=10. Spatial coordinates are in m.
-ANCHORS = ({'id': 1, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 1.213},
-           {'id': 2, 'level': 0, 'x': 1.373, 'y': 5.520, 'z': 2.190},
-           {'id': 3, 'level': 0, 'x': 1.372, 'y': 0.150, 'z': 0.128},
-           {'id': 4, 'level': 0, 'x': 4.736, 'y': 2.194, 'z': 0.302},
-           {'id': 5, 'level': 0, 'x': 0.793, 'y': 2.971, 'z': 2.190},
-           {'id': 6, 'level': 0, 'x': 4.582, 'y': 6.040, 'z': 1.460},
-           {'id': 7, 'level': 0, 'x': 0.223, 'y': 0.458, 'z': 2.190},
-           {'id': 8, 'level': 0, 'x': 5.045, 'y': 4.194, 'z': 1.070})
-ANCHOR_POS_UNCERTAINTY_M = 0.05  # +/- precision on each anchor coordinate, in m
 
 ### ----------------------- VALIDATION CHECKS ----------------------- ### 
 assert TAG_TYPE in ("Bitcraze", "Pozyx", "Synthetic") 
 assert 10<TAG_ID<0xFFFF
+
+# Checking outputs. If adding a new one, ensure outputs/__init__.py follows
+assert all(output in ["console", "csv", "dynamic"] for output in OUTPUTS)
 
 from .tdma.timing import SCHEDULING_SLOT_COUNT 
 # Each tag's proposal slot is TAG_ID & 0xFF.  SCHEDULING_SLOT_COUNT must be
