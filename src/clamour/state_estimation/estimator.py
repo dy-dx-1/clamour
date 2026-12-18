@@ -8,14 +8,13 @@ from dataclasses import dataclass
 from queue import Empty
 from typing import Callable, ContextManager, Literal
 from multiprocessing.synchronize import Lock
-import socket
-import struct
 import numpy as np
 
 # NOTE: CustomEKF and FactorGraph are imported in _initialize_estimator so the EKF can run without gtsam installed
 from ..estimator_clock import EstimatorClock, SensorClockMapper
+from ..outputs import OUTPUT_CONTROLLERS
 from ..custom_terminal import print 
-from ..config import SAVE_TO_CSV, DYNAMIC_MIST, UDP_HOST, UDP_PORT, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S, ENABLE_PEDOMETER
+from ..config import SAVE_TO_CSV, INITIAL_YAW_STD_DEG, FG_SMOOTHER_LAG_S, ENABLE_PEDOMETER
 from ..interfaces import IMU, Tag, Pose
 from ..sensor_events import RangeObservation, TimedIMUSample
 from ..contextManagedQueue import ContextManagedQueue
@@ -144,9 +143,7 @@ class StateEstimator:
                 'estimator_x', 'estimator_y', 'estimator_z', 'estimator_yaw',
                 'covariance_matrix', 'slots', 'two_hop_neighbors'])
             self.writer.writeheader()
-        if DYNAMIC_MIST:
-            self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.sock_dest = (UDP_HOST, UDP_PORT)
+
 
         self.floorplan = Floorplan() # NOTE TODO: currently unused 
         self.current_room = self.floorplan.rooms['24'] 
@@ -160,8 +157,9 @@ class StateEstimator:
             print(f'State Estimator crashed! Error: {e}', 'error', 'loc')
             raise
         finally:
-            if DYNAMIC_MIST:
-                self._socket.close()
+            # Ensure all controllers always close safely 
+            for controller in OUTPUT_CONTROLLERS: 
+                controller.close() 
 
     def _initialize_estimator(self, imu: IMU|None) -> int:
         """
@@ -607,10 +605,8 @@ class StateEstimator:
     def _publish_pose(self, message: UpdateMessage | None):
         """
         - Saves the pose and covariance in its Tag object
-        - Prints out the current posterior from the estimator
-        - Saves to CSV if configured to do so (config.py) 
+        - Publishes the results through all selected controllers
         - Updates the sound queue if available 
-        TODO: remove requirement of a message arg. Update CSV to not need this as it makes it less clean
         """
         pose = self.estimator.pose
 
@@ -618,12 +614,8 @@ class StateEstimator:
         # tag lock during ranging/listening (DW timeouts of ~15ms), which would stall the fusion loop.
         self.tag.pose = pose
 
-        if DYNAMIC_MIST:
-            packet = struct.pack("<ifff", self.tag.tag_id, *pose.coordinates)
-            self._socket.sendto(packet, self.sock_dest)
-
-        if SAVE_TO_CSV and message is not None:
-            self._write_csv_row(message, pose)
+        for controller in OUTPUT_CONTROLLERS: 
+            controller.publish(self.tag.tag_id, pose) 
 
         if self.sound_queue is not None:
             self.sound_queue.put(SoundMessage.save(SoundMessage(pose)))
